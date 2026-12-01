@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\MemberResource;
 use App\Models\Admin;
 use App\Models\Member;
+use App\Services\TurnstileVerifier;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -14,12 +15,20 @@ use Illuminate\Support\Facades\Validator;
 
 class AuthController extends Controller
 {
+    public function __construct(private readonly TurnstileVerifier $turnstile)
+    {
+    }
+
     /**
      * POST /api/auth/member/login
      * Login anggota HANYA dengan Email + kata sandi (No. Anggota dan NIK tidak lagi diterima).
      */
     public function loginMember(Request $request): JsonResponse
     {
+        if ($turnstileError = $this->turnstile->verifyRequest($request, 'login')) {
+            return $turnstileError;
+        }
+
         $input = $request->all();
         // 'identifier' tetap diterima demi kompatibilitas klien lama, tetapi isinya wajib email.
         $email = strtolower(trim((string) ($input['email'] ?? $input['identifier'] ?? '')));
@@ -308,6 +317,10 @@ class AuthController extends Controller
      */
     public function loginAdmin(Request $request): JsonResponse
     {
+        if ($turnstileError = $this->turnstile->verifyRequest($request, 'admin_login')) {
+            return $turnstileError;
+        }
+
         $request->validate([
             'username' => 'required|string',
             'password' => 'required|string',

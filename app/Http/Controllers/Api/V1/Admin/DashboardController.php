@@ -7,6 +7,7 @@ use App\Models\Catalog;
 use App\Models\Collection;
 use App\Models\Loan;
 use App\Models\Member;
+use App\Services\PopularCatalogService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -103,7 +104,6 @@ class DashboardController extends Controller
                 'name'        => "{$code} - {$meta['name']}",
                 'count'       => $count,
                 'percentage'  => $pct,
-                'color'       => $meta['color'],
             ];
         }
 
@@ -118,43 +118,26 @@ class DashboardController extends Controller
             ->take(6)
             ->get()
             ->map(function ($cat) {
-                $status = 'Draft Siap';
-                $statusBadge = 'bg-[#DCFCE7] text-[#15803D] border border-[#BBF7D0]';
-                $actionText = 'Edit';
-                $actionColor = 'text-blue-600 hover:text-blue-800';
-
+                // Katalog yang belum punya eksemplar fisik
+                $status = 'Belum Ada Eksemplar';
                 if ($cat->is_quarantine) {
                     $status = 'Karantina';
-                    $statusBadge = 'bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A]';
-                    $actionText = 'Tinjau';
-                    $actionColor = 'text-amber-600 hover:text-amber-800';
                 } elseif (($cat->available_copies ?? 0) > 0 || $cat->collections->count() > 0) {
                     $status = 'OPAC';
-                    $statusBadge = 'bg-[#DBEAFE] text-[#1D4ED8] border border-[#BFDBFE]';
                 }
 
-                $ddcClean = trim((string)$cat->ddc_number);
-                if (empty($ddcClean)) {
-                    $ddcClean = 'N/A';
-                }
+                $ddcClean = trim((string) $cat->ddc_number);
 
-                $subtitleParts = array_filter([
-                    $cat->author_main ?? 'Pustakawan DAPD',
-                    $cat->publisher ?? 'DAPD Buleleng',
-                ]);
+                // Hanya data yang benar-benar tercatat; yang kosong tidak diganti nama karangan
+                $subtitleParts = array_filter([$cat->author_main, $cat->publisher]);
 
                 return [
-                    'id'          => $cat->id,
-                    'title'       => $cat->title,
-                    'subtitle'    => implode(' • ', $subtitleParts),
-                    'ddc'         => $ddcClean,
-                    'ddcColor'    => $ddcClean === 'N/A' ? 'text-amber-500' : 'text-blue-600',
-                    'officer'     => 'Staf Pengolah DAPD',
-                    'time'        => $cat->created_at ? $cat->created_at->format('d/m H:i') : now()->format('d/m H:i'),
-                    'status'      => $status,
-                    'statusBadge' => $statusBadge,
-                    'actionText'  => $actionText,
-                    'actionColor' => $actionColor,
+                    'id'       => $cat->id,
+                    'title'    => $cat->title,
+                    'subtitle' => implode(' • ', $subtitleParts),
+                    'ddc'      => $ddcClean === '' ? null : $ddcClean,
+                    'time'     => $cat->created_at?->format('d/m H:i'),
+                    'status'   => $status,
                 ];
             });
 
@@ -215,38 +198,29 @@ class DashboardController extends Controller
                 'count'      => $quarantineOrLostCount,
                 'percentage' => $pct($quarantineOrLostCount),
             ],
-            'last_audit' => Collection::latest('updated_at')->value('updated_at')
-                ? Carbon::parse(Collection::latest('updated_at')->value('updated_at'))->isoFormat('D MMMM Y')
-                : now()->isoFormat('D MMMM Y'),
         ];
 
         // 5. Top Circulation Books
-        $topLoansQuery = DB::table('loans')
-            ->join('collections', 'loans.collection_id', '=', 'collections.id')
-            ->join('catalogs', 'collections.catalog_id', '=', 'catalogs.id')
-            // Hanya peminjaman nyata pada bulan berjalan (reservasi batal/kedaluwarsa tidak dihitung)
-            ->whereIn('loans.status', ['BORROWED', 'RETURNED', 'OVERDUE'])
-            ->whereBetween('loans.loan_date', [now()->startOfMonth(), now()->endOfMonth()])
-            ->select('catalogs.id', 'catalogs.title', 'catalogs.catalog_call_number', 'catalogs.ddc_number', DB::raw('COUNT(loans.id) as loan_count'))
-            ->groupBy('catalogs.id', 'catalogs.title', 'catalogs.catalog_call_number', 'catalogs.ddc_number')
-            ->orderByDesc('loan_count')
-            ->limit(3)
-            ->get();
+        // Aturan hitung sama dengan "Paling Sering Dipinjam" di Beranda; bedanya hanya periode (bulan berjalan)
+        $topCounts = PopularCatalogService::counts(3, now()->startOfMonth(), now()->endOfMonth());
+        $topCatalogs = Catalog::whereIn('id', $topCounts->keys())
+            ->get(['id', 'title', 'catalog_call_number', 'ddc_number'])
+            ->keyBy('id');
 
         $topBooks = [];
         $rank = 1;
-        if ($topLoansQuery->isNotEmpty()) {
-            foreach ($topLoansQuery as $t) {
-                $callNo = $t->catalog_call_number ?: ($t->ddc_number ? $t->ddc_number . ' BLL' : 'BLL-' . str_pad($t->id, 4, '0', STR_PAD_LEFT));
-                $topBooks[] = [
-                    'rank'       => $rank,
-                    'title'      => $t->title,
-                    'callNo'     => $callNo,
-                    'loans'      => "{$t->loan_count}x Pinjam",
-                    'badgeClass' => $rank === 1 ? 'bg-[#2563EB] text-white' : 'bg-[#DBEAFE] text-[#1D4ED8]',
-                ];
-                $rank++;
+        foreach ($topCounts as $catalogId => $loanCount) {
+            $t = $topCatalogs->get($catalogId);
+            if (! $t) {
+                continue;
             }
+            $topBooks[] = [
+                'rank'   => $rank,
+                'title'  => $t->title,
+                'callNo' => $t->catalog_call_number ?: null,
+                'loans'  => "{$loanCount}x Pinjam",
+            ];
+            $rank++;
         }
 
         // 6. Problem Members & Circulation Cases Stats (Keranjang Anggota Bermasalah)
@@ -335,7 +309,7 @@ class DashboardController extends Controller
 
         if ($collection) {
             $catalog = $collection->catalog;
-            $location = $collection->room_location_code ?: 'Rak Koleksi Umum A';
+            $location = $collection->room_location_code ?: null;
             $statusText = $collection->is_quarantine ? 'Dalam Karantina' : ($collection->availability_status === 'AVAILABLE' ? 'Tersedia di Rak' : 'Sedang Dipinjam');
 
             return response()->json([
@@ -372,7 +346,6 @@ class DashboardController extends Controller
                     'member_no'   => $member->member_no,
                     'institution' => $member->institution_name,
                     'category'    => $member->job_category,
-                    'is_active'   => true,
                     'member_id'   => $member->id,
                 ],
             ], 200);

@@ -824,7 +824,8 @@ class MemberManagementController extends Controller
             ]);
 
             foreach ($members as $m) {
-                $validUntil = $m->valid_until ? $m->valid_until->format('d-m-Y') : date('d-m-Y', strtotime('+5 years', strtotime($m->created_at)));
+                // Masa berlaku yang tidak tercatat ditulis "-", bukan ditebak dari tanggal daftar
+                $validUntil = $m->valid_until ? $m->valid_until->format('d-m-Y') : '-';
                 fputcsv($handle, [
                     $m->member_no,
                     $m->masked_identity_number ?: '-',

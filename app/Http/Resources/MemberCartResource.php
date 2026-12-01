@@ -34,9 +34,9 @@ class MemberCartResource extends JsonResource
                 'id'               => $member->id,
                 'member_no'        => $member->member_no,
                 'name'             => $member->name,
-                'gender'           => $member->gender ?: 'L',
+                'gender'           => $member->gender ?: null,
                 'age'              => $age,
-                'job_category'     => $member->job_category ?: 'UMUM',
+                'job_category'     => $member->job_category ?: null,
                 'institution_name' => $member->institution_name ?: '-',
                 'phone_number'     => $member->phone_number ?: '',
                 'email'            => $member->email ?: '',
@@ -72,6 +72,28 @@ class MemberCartResource extends JsonResource
             }
         }
 
+        // Lama keterlambatan dihitung dari tanggal jatuh tempo peminjaman, bukan teks yang disimpan saat sinkron
+        $lateText = $this->late_duration_text;
+        if (in_array($this->problem_type, ['TELAT', 'DENDA_MENUMPUK'], true)
+            && $this->relationLoaded('loan') && $this->loan && $this->loan->due_date) {
+            try {
+                $due = Carbon::parse($this->loan->due_date)->startOfDay();
+                if ($this->loan->return_date) {
+                    $end = Carbon::parse($this->loan->return_date)->startOfDay();
+                } elseif ($this->is_resolved && $this->resolved_at) {
+                    $end = Carbon::parse($this->resolved_at)->startOfDay();
+                } else {
+                    $end = Carbon::today();
+                }
+                $days = (int) $due->diffInDays($end, false);
+                if ($days > 0) {
+                    $lateText = "Terlambat {$days} hari";
+                }
+            } catch (\Throwable $e) {
+                // tetap memakai teks yang tersimpan
+            }
+        }
+
         return [
             'id'                     => $this->id,
             'member_id'              => $this->member_id,
@@ -94,7 +116,7 @@ class MemberCartResource extends JsonResource
             'action_notes'           => $this->action_notes,
             'reported_date'          => $this->reported_date ? Carbon::parse($this->reported_date)->format('Y-m-d') : null,
             'reported_date_formatted'=> $reportedDateFormatted,
-            'late_duration_text'     => $this->late_duration_text,
+            'late_duration_text'     => $lateText,
             'followup_history'       => is_array($this->followup_history) ? $this->followup_history : [],
             'is_resolved'            => (bool) $this->is_resolved,
             'resolution_notes'       => $this->resolution_notes,

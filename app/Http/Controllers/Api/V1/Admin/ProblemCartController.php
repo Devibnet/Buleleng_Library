@@ -47,7 +47,12 @@ class ProblemCartController extends Controller
         // 2. Filter Jenis Masalah / Pelanggaran
         if ($request->filled('problem_type') && $request->problem_type !== 'all' && $request->problem_type !== 'ALL') {
             $problemType = strtoupper(trim($request->problem_type));
-            $query->where('problem_type', $problemType);
+            // Keterlambatan berulang (DENDA_MENUMPUK, data lama) dihitung bersama TELAT, sama seperti statistiknya
+            if ($problemType === 'TELAT') {
+                $query->whereIn('problem_type', ['TELAT', 'DENDA_MENUMPUK']);
+            } else {
+                $query->where('problem_type', $problemType);
+            }
         }
 
         // 3. Filter Kategori Anggota (Umum, Pelajar, Mahasiswa)
@@ -202,7 +207,7 @@ class ProblemCartController extends Controller
             }
         }
 
-        $officer = !empty($validated['handled_by']) ? $validated['handled_by'] : 'Petugas Sirkulasi';
+        $officer = !empty($validated['handled_by']) ? $validated['handled_by'] : $this->officerName($request);
         $actionStatus = !empty($validated['action_status']) ? $validated['action_status'] : 'AKSES_DIBEKUKAN';
         $reportedDate = !empty($validated['reported_date']) ? $validated['reported_date'] : Carbon::today()->format('Y-m-d');
 
@@ -421,7 +426,7 @@ class ProblemCartController extends Controller
         }
 
         $validated = $validator->validated();
-        $officer = !empty($validated['officer']) ? $validated['officer'] : ($cart->handled_by ?: 'Petugas Sirkulasi');
+        $officer = !empty($validated['officer']) ? $validated['officer'] : $this->officerName($request, $cart->handled_by);
         $paymentAdd = (float) ($validated['payment_add'] ?? ($validated['payment_added'] ?? 0));
 
         $newPaidAmount = (float) $cart->paid_amount + $paymentAdd;
@@ -438,7 +443,6 @@ class ProblemCartController extends Controller
         ];
 
         $updateData = [
-            'handled_by'       => $officer,
             'paid_amount'      => $newPaidAmount,
             'followup_history' => $history,
         ];
@@ -497,7 +501,7 @@ class ProblemCartController extends Controller
         }
 
         $resolutionNotes = $request->input('notes', 'Kasus telah diselesaikan dan sanksi pemustaka diangkat.');
-        $officer = $request->input('officer', $cart->handled_by ?: 'Petugas Sirkulasi');
+        $officer = $request->input('officer') ?: $this->officerName($request, $cart->handled_by);
 
         $history = is_array($cart->followup_history) ? $cart->followup_history : [];
         $history[] = [
@@ -593,13 +597,27 @@ class ProblemCartController extends Controller
             }
             $msg = "Akses {$count} anggota berhasil dipulihkan dari pembekuan.";
         } elseif ($action === 'RESOLVE') {
+            // Kasus yang sudah selesai dilewati agar catatan dan tanggal penyelesaiannya tidak tertimpa
+            $cases = $cases->where('is_resolved', false);
+            $count = $cases->count();
+            $officer = $this->officerName($request);
             foreach ($cases as $c) {
+                $history = is_array($c->followup_history) ? $c->followup_history : [];
+                $history[] = [
+                    'timestamp' => Carbon::now()->toIso8601String(),
+                    'date'      => Carbon::now()->translatedFormat('d F Y, H:i'),
+                    'officer'   => $officer,
+                    'action'    => 'Penyelesaian Kasus',
+                    'status'    => 'SELESAI',
+                    'notes'     => 'Diselesaikan melalui tindakan massal.',
+                ];
                 $c->update([
                     'is_resolved'      => true,
                     'action_status'    => 'SELESAI',
-                    'action_notes'     => 'Hak pinjam dipulihkan massal',
+                    'action_notes'     => 'Hak pinjam dipulihkan',
                     'resolved_at'      => Carbon::now(),
-                    'resolution_notes' => 'Diselesaikan melalui tindakan massal pustakawan.',
+                    'resolution_notes' => 'Diselesaikan melalui tindakan massal.',
+                    'followup_history' => $history,
                 ]);
                 if ($c->member) {
                     $hasOther = MemberCart::where('member_id', $c->member_id)
@@ -613,7 +631,18 @@ class ProblemCartController extends Controller
             }
             $msg = "{$count} kasus anggota bermasalah berhasil ditandai selesai.";
         } elseif ($action === 'DELETE') {
+            $memberIds = $cases->pluck('member_id')->unique();
             MemberCart::whereIn('id', $ids)->delete();
+            // Sama seperti hapus satu kasus: anggota tanpa kasus aktif tersisa dipulihkan dari status dibekukan
+            foreach ($memberIds as $memberId) {
+                $stillActive = MemberCart::where('member_id', $memberId)->where('is_resolved', false)->exists();
+                if (!$stillActive) {
+                    $member = Member::find($memberId);
+                    if ($member && str_contains(strtolower((string) $member->status), 'dibekukan')) {
+                        $member->update(['status' => 'Aktif Bebas Pustaka']);
+                    }
+                }
+            }
             $msg = "{$count} data kasus berhasil dihapus dari keranjang.";
         } else {
             return response()->json([
@@ -823,6 +852,19 @@ class ProblemCartController extends Controller
             'message' => "Sinkronisasi sirkulasi selesai. {$newCases} kasus baru terdeteksi dan dicatat.",
             'new_cases_count' => $newCases,
         ]);
+    }
+
+    /**
+     * Nama petugas yang sedang masuk, dipakai bila form tidak mengirim nama petugas.
+     */
+    private function officerName(Request $request, ?string $fallback = null): string
+    {
+        $admin = $request->user();
+        if ($admin instanceof Admin && !empty($admin->name)) {
+            return $admin->name;
+        }
+
+        return $fallback ?: 'Petugas Sirkulasi';
     }
 
     /**

@@ -7,6 +7,7 @@ use App\Models\Catalog;
 use App\Models\Collection;
 use App\Models\Loan;
 use App\Models\Member;
+use App\Services\PopularCatalogService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use OpenApi\Attributes as OA;
@@ -239,22 +240,8 @@ class BookController extends Controller
     {
         $limit = min(max((int) $request->input('limit', 4), 1), 12);
 
-        $counts = Loan::query()
-            ->join('collections', 'loans.collection_id', '=', 'collections.id')
-            ->join('catalogs', 'collections.catalog_id', '=', 'catalogs.id')
-            ->where('catalogs.is_quarantine', false)
-            ->whereIn('loans.status', [
-                Loan::STATUS_BORROWED,
-                Loan::STATUS_RETURNED,
-                Loan::STATUS_OVERDUE,
-                Loan::STATUS_LOST,
-            ])
-            ->groupBy('collections.catalog_id')
-            ->selectRaw('collections.catalog_id as catalog_id, COUNT(loans.id) as total')
-            ->orderByDesc('total')
-            ->orderByDesc('collections.catalog_id')
-            ->limit($limit)
-            ->pluck('total', 'catalog_id');
+        // Aturan hitung dipakai bersama Dashboard admin; di sini tanpa batas periode (sepanjang waktu)
+        $counts = PopularCatalogService::counts($limit);
 
         $catalogs = Catalog::with('collections')->whereIn('id', $counts->keys())->get()->keyBy('id');
 

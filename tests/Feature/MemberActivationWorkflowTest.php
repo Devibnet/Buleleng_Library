@@ -7,6 +7,7 @@ use App\Models\Admin;
 use App\Models\Member;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -19,6 +20,17 @@ class MemberActivationWorkflowTest extends TestCase
     {
         parent::setUp();
         Mail::fake();
+        config([
+            'services.turnstile.secret'    => 'test-turnstile-secret',
+            'services.turnstile.hostnames' => ['localhost'],
+        ]);
+        Http::fake([
+            'https://challenges.cloudflare.com/turnstile/v0/siteverify' => Http::response([
+                'success'  => true,
+                'action'   => 'login',
+                'hostname' => 'localhost',
+            ], 200),
+        ]);
     }
 
     protected function createAdmin(string $role = 'admin'): Admin
@@ -112,8 +124,9 @@ class MemberActivationWorkflowTest extends TestCase
         ]);
 
         $response = $this->postJson('/api/auth/member/login', [
-            'email'    => $member->email,
-            'password' => 'Secret123!',
+            'email'                 => $member->email,
+            'password'              => 'Secret123!',
+            'cf-turnstile-response' => 'test-login-token',
         ]);
 
         $response->assertStatus(403);
@@ -197,8 +210,9 @@ class MemberActivationWorkflowTest extends TestCase
 
         // Anggota kini dapat login menggunakan password barunya
         $loginRes = $this->postJson('/api/auth/member/login', [
-            'email'    => $member->email,
-            'password' => 'Singaraja123!',
+            'email'                 => $member->email,
+            'password'              => 'Singaraja123!',
+            'cf-turnstile-response' => 'test-login-token',
         ]);
 
         $loginRes->assertStatus(200);

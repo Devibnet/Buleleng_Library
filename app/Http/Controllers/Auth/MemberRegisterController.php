@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Auth;
 
+use App\Services\TurnstileVerifier;
 use App\Services\WebpImageStorage;
 use App\Http\Controllers\Controller;
 use App\Models\LockedIdentityNumber;
@@ -15,6 +16,9 @@ use Illuminate\View\View;
 
 class MemberRegisterController extends Controller
 {
+    public function __construct(private readonly TurnstileVerifier $turnstile)
+    {
+    }
     /** Versi teks Pernyataan Persetujuan Pemrosesan Data Pribadi (harus sama dengan frontend). */
     public const DATA_CONSENT_VERSION = '2026-11-12-1';
 
@@ -276,6 +280,10 @@ class MemberRegisterController extends Controller
      */
     public function registerApi(Request $request): \Illuminate\Http\JsonResponse
     {
+        if ($turnstileError = $this->turnstile->verifyRequest($request, 'register')) {
+            return $turnstileError;
+        }
+
         // Normalisasi input jika ada alias nama field dari frontend
         $input = $request->all();
 

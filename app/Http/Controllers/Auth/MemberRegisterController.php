@@ -166,6 +166,12 @@ class MemberRegisterController extends Controller
      */
     public function completeRegistration(Request $request): RedirectResponse
     {
+        if ($turnstileError = $this->turnstile->verifyMessage($request, 'register')) {
+            return back()
+                ->withInput()
+                ->withErrors(['cf-turnstile-response' => $turnstileError]);
+        }
+
         $googleUser = session('google_user');
 
         if (!$googleUser || empty($googleUser['email'])) {

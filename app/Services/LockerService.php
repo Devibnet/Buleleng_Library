@@ -72,31 +72,42 @@ class LockerService
      */
     public function returnLocker(string $identifier, ?string $violationNote = null, ?int $operatorAdminId = null): LockerLoan
     {
-        return DB::transaction(function () use ($identifier, $violationNote, $operatorAdminId) {
-            // Cari peminjaman loker aktif berdasarkan kode loker atau nomor member
+        $cleanIdentifier = trim($identifier);
+        $cleanNote = $violationNote !== null ? trim($violationNote) : null;
+        $cleanNote = $cleanNote !== '' ? $cleanNote : null;
+
+        return DB::transaction(function () use ($cleanIdentifier, $cleanNote, $operatorAdminId) {
+            // Cari peminjaman loker aktif berdasarkan kode loker, nomor transaksi, atau identitas member
             $loan = LockerLoan::with(['locker', 'member'])
                 ->whereIn('status', ['BORROWED', 'ACTIVE'])
-                ->where(function ($q) use ($identifier) {
-                    $q->whereHas('locker', function ($lq) use ($identifier) {
-                        $lq->where('locker_code', $identifier);
-                    })->orWhereHas('member', function ($mq) use ($identifier) {
-                        $mq->where('member_no', $identifier)->orWhere('id', $identifier);
-                    });
+                ->where(function ($q) use ($cleanIdentifier) {
+                    $q->where('loan_number', $cleanIdentifier)
+                        ->orWhereHas('locker', function ($lq) use ($cleanIdentifier) {
+                            $lq->where('locker_code', $cleanIdentifier);
+                        })
+                        ->orWhereHas('member', function ($mq) use ($cleanIdentifier) {
+                            $mq->where('member_no', $cleanIdentifier)
+                                ->orWhere('email', $cleanIdentifier)
+                                ->orWhere(fn ($iq) => $iq->whereIdentityNumber($cleanIdentifier));
+                            if (ctype_digit($cleanIdentifier)) {
+                                $mq->orWhere('id', (int) $cleanIdentifier);
+                            }
+                        });
                 })
                 ->lockForUpdate()
                 ->first();
 
             if (! $loan) {
-                throw new Exception("Transaksi peminjaman loker aktif tidak ditemukan untuk kode loker / nomor member '{$identifier}'.");
+                throw new Exception("Transaksi peminjaman loker aktif tidak ditemukan untuk kode loker / nomor member '{$cleanIdentifier}'.");
             }
 
-            $targetStatus = ! empty($violationNote) ? 'VIOLATION' : 'RETURNED';
+            $targetStatus = $cleanNote !== null ? 'VIOLATION' : 'RETURNED';
 
             // Update record locker_loans
             $loan->update([
                 'return_date'    => now(),
                 'status'         => $targetStatus,
-                'violation_note' => $violationNote,
+                'violation_note' => $cleanNote,
             ]);
 
             // Update status loker kembali menjadi AVAILABLE

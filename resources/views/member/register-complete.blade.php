@@ -754,6 +754,19 @@
                     </div>
                 </div>
 
+                <!-- Verifikasi Keamanan Turnstile -->
+                @if (config('services.turnstile.site_key'))
+                    <div class="form-section" style="margin-bottom: 1.5rem;">
+                        <div class="cf-turnstile" data-sitekey="{{ config('services.turnstile.site_key') }}" data-action="register"></div>
+                        @error('cf-turnstile-response')
+                            <div class="error-message" style="margin-top: 0.5rem;">
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12" stroke="#fff" stroke-width="2"/><line x1="12" y1="16" x2="12.01" y2="16" stroke="#fff" stroke-width="2"/></svg>
+                                {{ $message }}
+                            </div>
+                        @enderror
+                    </div>
+                @endif
+
                 <!-- Submit Button -->
                 <div class="form-actions">
                     <a href="{{ url('/') }}" class="btn-cancel">Batal</a>
@@ -769,6 +782,9 @@
     </div>
 </div>
 
+@if (config('services.turnstile.site_key'))
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+@endif
 <script>
     document.addEventListener('DOMContentLoaded', function () {
         const copyCheck = document.getElementById('copyAddressCheck');

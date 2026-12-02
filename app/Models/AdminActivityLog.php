@@ -81,6 +81,7 @@ class AdminActivityLog extends Model
         'reservation_ready'        => 'Buku Reservasi Siap Diambil',
         'reservation_unavailable'  => 'Buku Reservasi Tidak Tersedia',
         'reservation_picked_up'    => 'Pengambilan Buku Reservasi',
+        'reservation_collection_found' => 'Eksemplar Reservasi Ditemukan',
 
         // 5. Master Buku & Koleksi
         'book_created'             => 'Pendaftaran Buku Baru',

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Admin;
+use App\Models\Collection;
 use App\Models\Loan;
 use App\Services\AdminActivityLogger;
 use App\Services\CirculationService;
@@ -69,6 +70,8 @@ class ReservationDeskController extends Controller
             'success' => true,
             'message' => 'Daftar reservasi berhasil diambil.',
             'stats'   => $this->stats(),
+            // Nilai awal durasi pinjam di jendela pengambilan, dari Pengaturan Sistem
+            'loan_duration_days' => min(max((int) get_setting('loan_duration_days', 7), 1), 30),
             'data'    => collect($reservations->items())->map(fn ($loan) => $this->payload($loan))->values(),
             'meta'    => [
                 'current_page' => $reservations->currentPage(),
@@ -129,7 +132,10 @@ class ReservationDeskController extends Controller
     {
         return $this->runAction(
             fn () => $this->circulationService->markUnavailable($id, null, $request->user()?->id),
-            fn (Loan $loan) => "Reservasi {$loan->reservation_code} ditandai Tidak Tersedia. Kuota anggota dikembalikan.",
+            fn (Loan $loan) => "Reservasi {$loan->reservation_code} ditandai Tidak Tersedia. Kuota anggota dikembalikan."
+                . ($loan->collection?->availability_status === Collection::STATUS_MISSING
+                    ? " Eksemplar {$loan->collection->barcode_no} ditandai perlu dicari."
+                    : ' Buku dikembalikan ke rak.'),
             'reservation_unavailable',
             $request
         );
@@ -171,6 +177,20 @@ class ReservationDeskController extends Controller
             fn () => $this->circulationService->confirmPickup($loan->reservation_code, $request->user()?->id, (int) $validated['duration_days']),
             fn (Loan $loan) => "Buku diserahkan kepada {$loan->member?->name}. No. Peminjaman {$loan->loan_number}, jatuh tempo " . $loan->due_date?->format('d/m/Y') . '.',
             'reservation_picked_up',
+            $request
+        );
+    }
+
+    /**
+     * POST /api/v1/admin/circulation/reservation-desk/{id}/mark-found
+     * Eksemplar yang ditandai "perlu dicari" sudah ditemukan: kembalikan ke rak.
+     */
+    public function markFound(Request $request, int $id): JsonResponse
+    {
+        return $this->runAction(
+            fn () => $this->circulationService->markCollectionFound($id),
+            fn (Loan $loan) => "Eksemplar {$loan->collection?->barcode_no} ditemukan dan kembali tersedia di rak.",
+            'reservation_collection_found',
             $request
         );
     }
@@ -230,6 +250,7 @@ class ReservationDeskController extends Controller
             'ready_due_today'  => $this->baseQuery()->where('status', Loan::STATUS_READY_FOR_PICKUP)->whereDate('pickup_deadline', $today)->count(),
             'picked_up_today'  => $this->baseQuery()->whereNotNull('borrow_date')->whereDate('borrow_date', $today)->count(),
             'new_today'        => $this->baseQuery()->whereDate('created_at', $today)->count(),
+            'pending_new_today' => $this->baseQuery()->where('status', Loan::STATUS_PENDING_CHECK)->whereDate('created_at', $today)->count(),
             'failed_month'     => $this->baseQuery()
                 ->whereIn('status', [Loan::STATUS_EXPIRED, Loan::STATUS_UNAVAILABLE, Loan::STATUS_CANCELLED])
                 ->where('updated_at', '>=', now()->startOfMonth())
@@ -268,6 +289,7 @@ class ReservationDeskController extends Controller
                 'barcode_no'   => $collection?->barcode_no,
                 'call_number'  => $collection?->exemplar_call_number ?: $catalog?->catalog_call_number,
                 'location'     => $collection?->room_location_code,
+                'missing'      => $collection?->availability_status === Collection::STATUS_MISSING,
             ],
             'member'           => [
                 'name'             => $member?->name,

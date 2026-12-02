@@ -177,8 +177,10 @@ Route::prefix('v1')->group(function () {
             Route::post('/circulation/reservation-desk/{id}/confirm-ready', [ReservationDeskController::class, 'confirmReady'])->whereNumber('id');
             Route::post('/circulation/reservation-desk/{id}/mark-unavailable', [ReservationDeskController::class, 'markUnavailable'])->whereNumber('id');
             Route::post('/circulation/reservation-desk/{id}/pickup', [ReservationDeskController::class, 'pickup'])->whereNumber('id');
+            Route::post('/circulation/reservation-desk/{id}/mark-found', [ReservationDeskController::class, 'markFound'])->whereNumber('id');
 
             // Modul Peminjaman Buku (Loket Sirkulasi)
+            Route::get('/circulation/borrow/config', [BorrowingController::class, 'config']);
             Route::get('/circulation/borrow/member', [BorrowingController::class, 'member']);
             Route::get('/circulation/borrow/collection', [BorrowingController::class, 'collection']);
             Route::get('/circulation/borrow/collections/search', [BorrowingController::class, 'searchCollections']);
@@ -345,7 +347,7 @@ Route::prefix('v1')->group(function () {
             });
         });
 
-        // Group 'operator': Transaksi sirkulasi (peminjaman, pengembalian, perpanjangan, denda)
+        // Group 'operator': Transaksi sirkulasi (peminjaman, pengembalian, perpanjangan)
         Route::middleware(['auth:sanctum', 'admin.role:operator,admin,super_admin'])->prefix('circulation')->group(function () {
             Route::get('/loans', [CirculationController::class, 'index']);
             Route::get('/reservations/search', [CirculationController::class, 'searchReservation']);

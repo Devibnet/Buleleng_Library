@@ -37,8 +37,7 @@ class ReportService
         $totalOverdue = $loans->filter(function ($loan) {
             return $loan->status === Loan::STATUS_OVERDUE || $loan->late_days > 0;
         })->count();
-        // Kebijakan Bebas Denda Uang
-        $totalFineAmount = 0;
+        $totalLateDays = (int) $loans->sum('late_days');
 
         // Top 10 Buku Paling Sering Dipinjam
         $topBooks = DB::table('loans')
@@ -62,13 +61,6 @@ class ReportService
             ->orderByDesc('total_loans')
             ->limit(10)
             ->get();
-
-        // Rekapitulasi Pelanggaran (Bebas Denda)
-        $finesSummary = [
-            'total_fines_count' => 0,
-            'total_fine_amount' => 0,
-            'total_late_days'   => (int) $loans->sum('late_days'),
-        ];
 
         // Laporan Kinerja Operator
         $operatorPerformance = DB::table('admins')
@@ -103,11 +95,10 @@ class ReportService
                 'total_borrowed'  => $totalBorrowed,
                 'total_returned'  => $totalReturned,
                 'total_overdue'   => $totalOverdue,
-                'total_fine_amount' => $totalFineAmount,
+                'total_late_days' => $totalLateDays,
             ],
             'top_books'            => $topBooks,
             'top_members'          => $topMembers,
-            'fines_summary'        => $finesSummary,
             'operator_performance' => $operatorPerformance,
             'loans_list'           => $loans,
         ];

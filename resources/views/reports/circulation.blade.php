@@ -31,8 +31,8 @@
             </td>
             <td width="20%">
                 <div class="stats-card">
-                    <div class="stats-value" style="color: #d97706;">Rp {{ number_format($summary['total_fine_amount'], 0, ',', '.') }}</div>
-                    <div class="stats-label">Total Denda</div>
+                    <div class="stats-value" style="color: #d97706;">{{ number_format($summary['total_late_days'], 0, ',', '.') }}</div>
+                    <div class="stats-label">Total Hari Terlambat</div>
                 </div>
             </td>
         </tr>
@@ -136,7 +136,6 @@
                 <th>Tgl Jatuh Tempo</th>
                 <th>Tgl Kembali</th>
                 <th>Status</th>
-                <th>Denda</th>
             </tr>
         </thead>
         <tbody>
@@ -156,10 +155,9 @@
                         @else <span class="badge badge-warning">{{ $loan->status }}</span>
                         @endif
                     </td>
-                    <td>Rp {{ number_format($loan->fine_amount, 0, ',', '.') }}</td>
                 </tr>
             @empty
-                <tr><td colspan="9" align="center">Tidak ada rincian data transaksi sirkulasi</td></tr>
+                <tr><td colspan="8" align="center">Tidak ada rincian data transaksi sirkulasi</td></tr>
             @endforelse
         </tbody>
     </table>

@@ -47,12 +47,7 @@ class ProblemCartController extends Controller
         // 2. Filter Jenis Masalah / Pelanggaran
         if ($request->filled('problem_type') && $request->problem_type !== 'all' && $request->problem_type !== 'ALL') {
             $problemType = strtoupper(trim($request->problem_type));
-            // Keterlambatan berulang (DENDA_MENUMPUK, data lama) dihitung bersama TELAT, sama seperti statistiknya
-            if ($problemType === 'TELAT') {
-                $query->whereIn('problem_type', ['TELAT', 'DENDA_MENUMPUK']);
-            } else {
-                $query->where('problem_type', $problemType);
-            }
+            $query->where('problem_type', $problemType);
         }
 
         // 3. Filter Kategori Anggota (Umum, Pelajar, Mahasiswa)
@@ -120,7 +115,7 @@ class ProblemCartController extends Controller
 
         // Problem type counts
         $bukuHilangCount = MemberCart::where('problem_type', 'BUKU_HILANG')->count();
-        $telatCount = MemberCart::whereIn('problem_type', ['TELAT', 'DENDA_MENUMPUK'])->count();
+        $telatCount = MemberCart::where('problem_type', 'TELAT')->count();
         $rusakCount = MemberCart::where('problem_type', 'KOLEKSI_RUSAK')->count();
         $anomaliCount = MemberCart::where('problem_type', 'ANOMALI_IDENTITAS')->count();
 
@@ -168,8 +163,6 @@ class ProblemCartController extends Controller
             'item_barcode'       => ['nullable', 'string', 'max:100'],
             'collection_id'      => ['nullable', 'exists:collections,id'],
             'loan_id'            => ['nullable', 'exists:loans,id'],
-            'fine_amount'        => ['nullable', 'numeric', 'min:0'],
-            'paid_amount'        => ['nullable', 'numeric', 'min:0'],
             'handled_by'         => ['nullable', 'string', 'max:255'],
             'action_status'      => ['nullable', 'string', 'max:100'],
             'action_notes'       => ['nullable', 'string'],
@@ -247,8 +240,6 @@ class ProblemCartController extends Controller
             'item_call_number'   => $itemCallNo,
             'item_barcode'       => $itemBarcode,
             'description'        => $validated['description'] ?? null,
-            'fine_amount'        => 0, // Tidak ada denda uang
-            'paid_amount'        => 0,
             'handled_by'         => $officer,
             'action_status'      => $actionStatus,
             'action_notes'       => $validated['action_notes'] ?? null,
@@ -331,8 +322,6 @@ class ProblemCartController extends Controller
             'item_title'         => ['nullable', 'string', 'max:255'],
             'item_call_number'   => ['nullable', 'string', 'max:100'],
             'item_barcode'       => ['nullable', 'string', 'max:100'],
-            'fine_amount'        => ['nullable', 'numeric', 'min:0'],
-            'paid_amount'        => ['nullable', 'numeric', 'min:0'],
             'handled_by'         => ['nullable', 'string', 'max:255'],
             'action_status'      => ['nullable', 'string', 'max:100'],
             'action_notes'       => ['nullable', 'string'],
@@ -410,8 +399,6 @@ class ProblemCartController extends Controller
             'action'        => ['required', 'string', 'max:255'],
             'officer'       => ['nullable', 'string', 'max:255'],
             'notes'         => ['nullable', 'string'],
-            'payment_add'   => ['nullable', 'numeric', 'min:0'],
-            'payment_added' => ['nullable', 'numeric', 'min:0'],
             'action_status' => ['nullable', 'string'],
             'action_notes'  => ['nullable', 'string'],
         ], [
@@ -427,23 +414,17 @@ class ProblemCartController extends Controller
 
         $validated = $validator->validated();
         $officer = !empty($validated['officer']) ? $validated['officer'] : $this->officerName($request, $cart->handled_by);
-        $paymentAdd = (float) ($validated['payment_add'] ?? ($validated['payment_added'] ?? 0));
-
-        $newPaidAmount = (float) $cart->paid_amount + $paymentAdd;
-
         $history = is_array($cart->followup_history) ? $cart->followup_history : [];
         $history[] = [
-            'timestamp'    => Carbon::now()->toIso8601String(),
-            'date'         => Carbon::now()->translatedFormat('d F Y, H:i'),
-            'officer'      => $officer,
-            'action'       => $validated['action'],
-            'payment_made' => $paymentAdd > 0 ? $paymentAdd : null,
-            'status'       => $validated['action_status'] ?? $cart->action_status,
-            'notes'        => $validated['notes'] ?? ($paymentAdd > 0 ? "Pembayaran cicilan Rp " . number_format($paymentAdd, 0, ',', '.') : '-'),
+            'timestamp' => Carbon::now()->toIso8601String(),
+            'date'      => Carbon::now()->translatedFormat('d F Y, H:i'),
+            'officer'   => $officer,
+            'action'    => $validated['action'],
+            'status'    => $validated['action_status'] ?? $cart->action_status,
+            'notes'     => $validated['notes'] ?? '-',
         ];
 
         $updateData = [
-            'paid_amount'      => $newPaidAmount,
             'followup_history' => $history,
         ];
 
@@ -452,11 +433,6 @@ class ProblemCartController extends Controller
         }
         if (!empty($validated['action_notes'])) {
             $updateData['action_notes'] = $validated['action_notes'];
-        }
-
-        // Jika cicilan lunas dan statusnya dalam mediasi, sesuaikan catatan
-        if ($cart->fine_amount > 0 && $newPaidAmount >= $cart->fine_amount) {
-            $updateData['action_notes'] = 'Penyelesaian kewajiban buku selesai';
         }
 
         $cart->update($updateData);
@@ -759,8 +735,6 @@ class ProblemCartController extends Controller
                     'item_call_number'   => $loan->collection?->exemplar_call_number ?: $loan->collection?->catalog?->catalog_call_number,
                     'item_barcode'       => $loan->collection?->barcode_no,
                     'description'        => "Keterlambatan pengembalian buku melewati tanggal jatuh tempo ({$loan->due_date->format('d/m/Y')}).",
-                    'fine_amount'        => 0,
-                    'paid_amount'        => 0,
                     'handled_by'         => 'Sistem Otomasi Sirkulasi',
                     'action_status'      => 'AKSES_DIBEKUKAN',
                     'action_notes'       => "Akses peminjaman dibekukan (Telat {$days} Hari)",
@@ -820,8 +794,6 @@ class ProblemCartController extends Controller
                         'item_call_number'   => $col->exemplar_call_number ?: $col->catalog?->catalog_call_number,
                         'item_barcode'       => $col->barcode_no,
                         'description'        => $col->quarantine_notes ?: ($col->quarantine_reason ?: "Koleksi eksemplar {$col->barcode_no} tercatat dalam kondisi {$col->physical_condition}."),
-                        'fine_amount'        => 0,
-                        'paid_amount'        => 0,
                         'handled_by'         => 'Petugas Karantina & Sirkulasi',
                         'action_status'      => 'AKSES_DIBEKUKAN',
                         'action_notes'       => $isLost ? 'Menunggu buku pengganti' : 'Akses pinjam dibekukan sementara',
@@ -888,8 +860,6 @@ class ProblemCartController extends Controller
 
         $activeCasesCount = $cases->where('is_resolved', false)->count();
         $resolvedCasesCount = $cases->where('is_resolved', true)->count();
-        $totalFines = $cases->sum('fine_amount');
-        $totalPaid = $cases->sum('paid_amount');
 
         return response()->json([
             'success' => true,
@@ -898,9 +868,6 @@ class ProblemCartController extends Controller
             'summary' => [
                 'active_cases_count'   => $activeCasesCount,
                 'resolved_cases_count' => $resolvedCasesCount,
-                'total_fines'          => (float) $totalFines,
-                'total_paid'           => (float) $totalPaid,
-                'remaining_debt'       => (float) max(0, $totalFines - $totalPaid),
                 'is_restricted'        => $activeCasesCount > 0,
             ],
         ]);

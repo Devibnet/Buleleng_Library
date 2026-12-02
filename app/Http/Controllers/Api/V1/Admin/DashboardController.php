@@ -310,7 +310,16 @@ class DashboardController extends Controller
         if ($collection) {
             $catalog = $collection->catalog;
             $location = $collection->room_location_code ?: null;
-            $statusText = $collection->is_quarantine ? 'Dalam Karantina' : ($collection->availability_status === 'AVAILABLE' ? 'Tersedia di Rak' : 'Sedang Dipinjam');
+            $statusText = $collection->is_quarantine ? 'Dalam Karantina' : match ($collection->availability_status) {
+                'AVAILABLE'                                     => 'Tersedia di Rak',
+                'BORROWED'                                      => 'Sedang Dipinjam',
+                'PENDING_CHECK', 'READY_FOR_PICKUP', 'RESERVED' => 'Direservasi',
+                \App\Models\Collection::STATUS_MISSING          => 'Perlu Dicari',
+                'MAINTENANCE'                                   => 'Dalam Perawatan',
+                'QUARANTINED'                                   => 'Dalam Karantina',
+                'LOST'                                          => 'Hilang',
+                default                                         => "Status: {$collection->availability_status}",
+            };
 
             return response()->json([
                 'success' => true,

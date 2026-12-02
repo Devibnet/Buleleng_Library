@@ -14,7 +14,7 @@ use OpenApi\Attributes as OA;
 
 #[OA\Tag(
     name: "Sirkulasi",
-    description: "API Transaksi Sirkulasi (Peminjaman, Pengembalian, Reservasi, Perpanjangan & Denda)"
+    description: "API Transaksi Sirkulasi (Peminjaman, Pengembalian, Reservasi, Perpanjangan)"
 )]
 class CirculationController extends Controller
 {
@@ -235,8 +235,8 @@ class CirculationController extends Controller
 
     #[OA\Post(
         path: "/admin/circulation/return",
-        summary: "Pengembalian & kalkulasi denda",
-        description: "Petugas memproses pengembalian buku, otomatis menghitung hari keterlambatan dan nominal denda.",
+        summary: "Pengembalian buku",
+        description: "Petugas memproses pengembalian buku, otomatis menghitung hari keterlambatan.",
         operationId: "returnLoanBook",
         tags: ["Sirkulasi"],
         security: [["bearerAuth" => []]],

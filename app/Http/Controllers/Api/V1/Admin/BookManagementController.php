@@ -444,6 +444,11 @@ class BookManagementController extends Controller
         $catalog = Catalog::findOrFail($id);
         $title = $catalog->title;
 
+        // Katalog dihapus beserta seluruh eksemplarnya; tolak bila ada eksemplar yang masih dipinjam/direservasi
+        if ($blocked = Collection::deletionBlockReason($catalog->collections()->pluck('id'))) {
+            return response()->json(['success' => false, 'message' => $blocked], 422);
+        }
+
         DB::beginTransaction();
         try {
             $coverPath = $catalog->cover_path;
@@ -510,6 +515,10 @@ class BookManagementController extends Controller
         $catalogId = $collection->catalog_id;
         $barcode = $collection->barcode_no;
         $title = $collection->catalog?->title ?? 'Buku';
+
+        if ($blocked = Collection::deletionBlockReason([$collection->id])) {
+            return response()->json(['success' => false, 'message' => $blocked], 422);
+        }
 
         DB::beginTransaction();
         try {
@@ -701,6 +710,9 @@ class BookManagementController extends Controller
                     $query->where('availability_status', 'BORROWED');
                 } elseif ($status === 'BINDING' || $status === 'MAINTENANCE' || $status === 'Proses Binding') {
                     $query->where('availability_status', 'MAINTENANCE');
+                } elseif ($status === 'RESERVASI') {
+                    // Eksemplar yang sedang dipegang reservasi anggota
+                    $query->whereIn('availability_status', ['PENDING_CHECK', 'READY_FOR_PICKUP', 'RESERVED']);
                 } elseif ($status === 'HILANG' || $status === 'Hilang') {
                     // "Hilang" bukan status ketersediaan, melainkan kondisi fisik eksemplar
                     $query->where('physical_condition', 'like', 'hilang');

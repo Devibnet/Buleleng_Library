@@ -227,11 +227,16 @@ Route::prefix('v1')->group(function () {
             Route::get('/problem-carts', [ProblemCartController::class, 'index']);
             Route::get('/problem-carts/{id}', [ProblemCartController::class, 'show']);
 
-            // Modul Peminjaman Loker Penitipan (Loket Ruang Baca)
+            // Modul Peminjaman & Pengembalian Loker Penitipan (Loket Ruang Baca)
             Route::get('/lockers/desk/member', [LockerDeskController::class, 'member']);
             Route::get('/lockers/desk/lockers', [LockerDeskController::class, 'lockers']);
             Route::get('/lockers/desk/locker', [LockerDeskController::class, 'locker']);
             Route::post('/lockers/desk/borrow', [LockerDeskController::class, 'borrow']);
+            Route::get('/lockers/desk/active', [LockerDeskController::class, 'activeLoans']);
+            Route::get('/lockers/desk/return-lookup', [LockerDeskController::class, 'returnLookup']);
+            Route::post('/lockers/desk/return', [LockerDeskController::class, 'returnLocker']);
+            Route::get('/lockers/desk/schedule', [LockerDeskController::class, 'schedule']);
+            Route::put('/lockers/desk/schedule', [LockerDeskController::class, 'updateSchedule']);
 
             // Modul Manajemen Buku & Eksemplar (Mutasi Master)
             Route::post('/books', [BookManagementController::class, 'store']);

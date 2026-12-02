@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use App\Models\Setting;
+use App\Services\LockerScheduleService;
 use Illuminate\Database\Seeder;
 
 class SettingSeeder extends Seeder
@@ -12,6 +13,8 @@ class SettingSeeder extends Seeder
      */
     public function run(): void
     {
+        $scheduleService = app(LockerScheduleService::class);
+
         $defaultSettings = [
             [
                 'key'   => 'loan_duration_days',
@@ -24,6 +27,12 @@ class SettingSeeder extends Seeder
                 'value' => '3',
                 'group' => 'circulation',
                 'label' => 'Maksimal Buku Dipinjam',
+            ],
+            [
+                'key'   => LockerScheduleService::SETTING_KEY,
+                'value' => json_encode($scheduleService->defaultSchedule()),
+                'group' => 'circulation',
+                'label' => 'Jam Operasional Loker Penitipan',
             ],
             [
                 'key'   => 'terms_and_conditions',

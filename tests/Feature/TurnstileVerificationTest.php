@@ -176,4 +176,14 @@ class TurnstileVerificationTest extends TestCase
         ]);
         $validated->assertStatus(422);
     }
+
+    public function test_web_complete_registration_rejects_missing_turnstile_token(): void
+    {
+        $response = $this->post('/member/register/complete', [
+            'name' => 'Calon Anggota Blade',
+        ]);
+
+        $response->assertStatus(302)
+            ->assertSessionHasErrors('cf-turnstile-response');
+    }
 }

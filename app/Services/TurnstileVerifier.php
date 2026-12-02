@@ -19,6 +19,16 @@ class TurnstileVerifier
      */
     public function verifyRequest(Request $request, string $expectedAction): ?JsonResponse
     {
+        $errorMessage = $this->verifyMessage($request, $expectedAction);
+
+        return $errorMessage !== null ? $this->forbiddenResponse($errorMessage) : null;
+    }
+
+    /**
+     * Memeriksa token Cloudflare Turnstile dan mengembalikan pesan error (atau null jika valid).
+     */
+    public function verifyMessage(Request $request, string $expectedAction): ?string
+    {
         $token = $request->input('cf-turnstile-response');
         $secret = (string) config('services.turnstile.secret', '');
         $allowedHostnames = config('services.turnstile.hostnames', []);
@@ -26,11 +36,11 @@ class TurnstileVerifier
         if ($secret === '' || empty($allowedHostnames)) {
             Log::warning('Turnstile verification rejected request because server configuration is incomplete.');
 
-            return $this->forbiddenResponse('Verifikasi keamanan belum terkonfigurasi di server.');
+            return 'Verifikasi keamanan belum terkonfigurasi di server.';
         }
 
         if (! is_string($token) || $token === '' || strlen($token) > self::MAX_TOKEN_LENGTH) {
-            return $this->forbiddenResponse('Silakan selesaikan verifikasi keamanan (CAPTCHA) terlebih dahulu.');
+            return 'Silakan selesaikan verifikasi keamanan (CAPTCHA) terlebih dahulu.';
         }
 
         try {
@@ -47,7 +57,7 @@ class TurnstileVerifier
                     'status' => $response->status(),
                 ]);
 
-                return $this->forbiddenResponse('Verifikasi keamanan gagal. Silakan muat ulang CAPTCHA dan coba lagi.');
+                return 'Verifikasi keamanan gagal. Silakan muat ulang CAPTCHA dan coba lagi.';
             }
 
             $result = $response->json();
@@ -56,7 +66,7 @@ class TurnstileVerifier
                 'exception' => $e->getMessage(),
             ]);
 
-            return $this->forbiddenResponse('Layanan verifikasi keamanan sedang tidak dapat dijangkau. Silakan coba lagi.');
+            return 'Layanan verifikasi keamanan sedang tidak dapat dijangkau. Silakan coba lagi.';
         }
 
         $success = ($result['success'] ?? false) === true;
@@ -76,7 +86,7 @@ class TurnstileVerifier
                 'error_codes' => $result['error-codes'] ?? [],
             ]);
 
-            return $this->forbiddenResponse('Verifikasi keamanan tidak valid atau kedaluwarsa. Silakan ulangi CAPTCHA.');
+            return 'Verifikasi keamanan tidak valid atau kedaluwarsa. Silakan ulangi CAPTCHA.';
         }
 
         return null;

@@ -55,7 +55,7 @@ class LockedIdentityNumber extends Model
     {
         $label = Member::IDENTITY_NUMBER_RULES[$kind]['label'] ?? 'Nomor identitas';
 
-        return "{$label} ini dikunci karena akun lamanya dihapus saat masih ada kasus yang belum selesai (misalnya buku belum dikembalikan atau denda). Selesaikan dulu di loket DAPD Buleleng dengan membawa kartu identitas asli. Setelah petugas membuka kuncinya, Anda bisa mendaftar lagi.";
+        return "{$label} ini dikunci karena akun lamanya dihapus saat masih ada kasus yang belum selesai (misalnya buku belum dikembalikan atau rusak). Selesaikan dulu di loket DAPD Buleleng dengan membawa kartu identitas asli. Setelah petugas membuka kuncinya, Anda bisa mendaftar lagi.";
     }
 
     /** Pesan untuk petugas yang mencoba memakai nomor terkunci di formulir admin. */

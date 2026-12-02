@@ -135,7 +135,6 @@ class ReturnController extends Controller
         }
 
         $loans->each->load(['member', 'collection.catalog', 'returnedByAdmin']);
-        $totalFine = 0;
 
         $admin = $request->user();
         $firstMember = $loans->first()?->member;
@@ -164,7 +163,6 @@ class ReturnController extends Controller
             'data'    => [
                 'member'     => $this->memberPayload($loans->first()->member),
                 'loans'      => LoanResource::collection($loans),
-                'total_fine' => 0,
             ],
         ], 201);
     }
@@ -180,6 +178,8 @@ class ReturnController extends Controller
             'job_category'      => $member->job_category,
             'institution_name'  => $member->institution_name,
             'status'            => $member->status ?: 'Aktif Bebas Pustaka',
+            // Foto membantu petugas mencocokkan anggota di loket, sama seperti halaman Peminjaman
+            'photo_url'         => $member->photo_url,
             'open_problems'     => $openProblems,
             'sanction_free'     => $openProblems === 0,
         ];
@@ -207,7 +207,6 @@ class ReturnController extends Controller
             'loan_date'     => $loan->loan_date?->toDateString(),
             'due_date'      => $loan->due_date?->toDateString(),
             'late_days'     => $lateDays,
-            'fine_estimate' => 0,
         ];
     }
 }

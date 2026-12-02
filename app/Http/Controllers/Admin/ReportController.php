@@ -24,7 +24,7 @@ class ReportController extends Controller
     #[OA\Get(
         path: "/admin/reports/circulation",
         summary: "Laporan Sirkulasi & Kinerja Operator",
-        description: "Menampilkan agregasi total transaksi peminjaman, pengembalian, overdue, denda, top buku, top anggota, dan kinerja staf operator.",
+        description: "Menampilkan agregasi total transaksi peminjaman, pengembalian, overdue, top buku, top anggota, dan kinerja staf operator.",
         operationId: "getCirculationReport",
         tags: ["Laporan Executif"],
         security: [["bearerAuth" => []]],

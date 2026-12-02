@@ -72,10 +72,8 @@ class ProblemCartApiTest extends TestCase
             'problem_type'       => 'KOLEKSI_RUSAK',
             'item_title'         => 'Buku Uji Kasus Sirkulasi',
             'item_barcode'       => 'EK-TEST-999',
-            'fine_amount'        => 50000,
-            'paid_amount'        => 10000,
-            'action_status'      => 'DALAM_MEDIASI',
-            'action_notes'       => 'Cicilan perbaikan buku rusak',
+            'action_status'      => 'AKSES_DIBEKUKAN',
+            'action_notes'       => 'Menunggu buku pengganti',
             'description'        => 'Halaman robek di bagian bab 3.',
             'late_duration_text' => 'Rusak Ringan',
         ];
@@ -83,26 +81,27 @@ class ProblemCartApiTest extends TestCase
         $response = $this->withHeaders(['Accept' => 'application/json'])
             ->postJson('/api/v1/admin/problem-carts', $payload);
 
+        // DAPD Buleleng tidak memberlakukan denda: data kasus tidak membawa nominal apa pun
         $response->assertStatus(201)
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.problem_type', 'KOLEKSI_RUSAK')
-            ->assertJsonPath('data.remaining_debt', 0);
+            ->assertJsonMissingPath('data.fine_amount')
+            ->assertJsonMissingPath('data.remaining_debt');
 
         $caseId = $response->json('data.id');
 
-        // Test followup action (e.g. paying second installment)
+        // Tindak lanjut tercatat di riwayat tanpa data pembayaran
         $followupResponse = $this->withHeaders(['Accept' => 'application/json'])
             ->postJson("/api/v1/admin/problem-carts/{$caseId}/followup", [
-                'action'        => 'Pembayaran Cicilan 2',
-                'officer'       => 'Petugas Kasir',
-                'action_status' => 'DALAM_MEDIASI',
-                'payment_added' => 20000,
-                'notes'         => 'Pembayaran cicilan ganti rugi sebesar Rp 20.000',
+                'action'        => 'Pengingat di loket',
+                'officer'       => 'Petugas Sirkulasi',
+                'action_status' => 'AKSES_DIBEKUKAN',
+                'notes'         => 'Anggota diminta membawa buku pengganti.',
             ]);
 
         $followupResponse->assertStatus(200)
-            ->assertJsonPath('data.paid_amount', 0)
-            ->assertJsonPath('data.remaining_debt', 0);
+            ->assertJsonMissingPath('data.paid_amount')
+            ->assertJsonMissingPath('data.followup_history.0.payment_made');
 
         // Test resolving the case
         $resolveResponse = $this->withHeaders(['Accept' => 'application/json'])

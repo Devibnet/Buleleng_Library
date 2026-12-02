@@ -95,7 +95,6 @@ class SystemSettingController extends Controller
      *                 example={
      *                     "loan_duration_days": "7",
      *                     "max_borrow_qty": "3",
-     *                     "fine_per_day": "1000",
      *                     "terms_and_conditions": "Syarat & ketentuan terbaru..."
      *                 }
      *             )

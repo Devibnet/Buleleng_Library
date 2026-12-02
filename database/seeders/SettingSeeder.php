@@ -29,12 +29,6 @@ class SettingSeeder extends Seeder
                 'label' => 'Maksimal Buku Dipinjam',
             ],
             [
-                'key'   => 'fine_per_day',
-                'value' => '0',
-                'group' => 'circulation',
-                'label' => 'Denda Keterlambatan Per Hari (Bebas Denda)',
-            ],
-            [
                 'key'   => LockerScheduleService::SETTING_KEY,
                 'value' => json_encode($scheduleService->defaultSchedule()),
                 'group' => 'circulation',

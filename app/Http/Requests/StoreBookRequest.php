@@ -81,7 +81,8 @@ class StoreBookRequest extends FormRequest
             'room_location_code'    => ['nullable', 'string', 'max:100'],
             'access_type'           => ['nullable', 'string', 'max:100'],
             'category'              => ['nullable', 'string', 'max:100'],
-            'availability_status'   => ['nullable', 'string', Rule::in(['AVAILABLE', 'BORROWED', 'RESERVED', 'MAINTENANCE', 'LOST', 'QUARANTINED'])],
+            // Eksemplar baru belum punya transaksi, jadi tidak boleh langsung berstatus dipinjam atau direservasi
+            'availability_status'   => ['nullable', 'string', Rule::in(['AVAILABLE', 'MAINTENANCE', 'LOST', 'QUARANTINED', 'MISSING'])],
             'collection_is_quarantine' => ['nullable', 'boolean'],
         ];
     }

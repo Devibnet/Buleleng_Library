@@ -124,7 +124,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
         })->name('locations.index');
     });
 
-    // Group 'operator': Transaksi sirkulasi (peminjaman, pengembalian, denda)
+    // Group 'operator': Transaksi sirkulasi (peminjaman, pengembalian)
     Route::middleware(['auth:admin', 'admin.role:operator,admin,super_admin'])->prefix('circulation')->name('circulation.')->group(function () {
         Route::get('/loans', [CirculationController::class, 'index'])->name('loans.index');
         Route::post('/confirm-reservation', [CirculationController::class, 'confirmReservation'])->name('confirm_reservation');

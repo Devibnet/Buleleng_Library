@@ -269,6 +269,7 @@ class AdminActivityLogger
             'reservation_ready'        => "{$who} memverifikasi buku reservasi {$getVal('code', '')} siap diambil oleh {$whom}.",
             'reservation_unavailable'  => "{$who} menandai buku reservasi {$getVal('code', '')} tidak tersedia di rak.",
             'reservation_picked_up'    => "{$who} menyerahkan buku reservasi {$getVal('code', '')} kepada {$whom}.",
+            'reservation_collection_found' => "{$who} menandai eksemplar reservasi {$getVal('code', '')} sudah ditemukan dan kembali ke rak.",
             // Master Buku & Koleksi
             'book_created'             => "{$who} mendaftarkan judul buku baru: {$getVal('title', $whom)}.",
             'book_updated'             => "{$who} memperbarui katalog buku {$whom}.",

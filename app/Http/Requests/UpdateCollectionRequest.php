@@ -40,7 +40,7 @@ class UpdateCollectionRequest extends FormRequest
             'room_location_code'    => ['nullable', 'string', 'max:100'],
             'access_type'           => ['nullable', 'string', 'max:100'],
             'category'              => ['nullable', 'string', 'max:100'],
-            'availability_status'   => ['nullable', 'string', Rule::in(['AVAILABLE', 'BORROWED', 'RESERVED', 'MAINTENANCE', 'LOST', 'QUARANTINED'])],
+            'availability_status'   => ['nullable', 'string', Rule::in(['AVAILABLE', 'BORROWED', 'RESERVED', 'MAINTENANCE', 'LOST', 'QUARANTINED', 'MISSING'])],
             'is_quarantine'         => ['nullable', 'boolean'],
         ];
     }
@@ -71,7 +71,9 @@ class UpdateCollectionRequest extends FormRequest
                     'availability_status',
                     'Status "dipinjam" atau "direservasi" hanya bisa diberikan lewat menu Peminjaman atau Reservasi di loket.'
                 );
-            } elseif (in_array($collection->availability_status, $circulation, true)) {
+            } elseif (in_array($collection->availability_status, $circulation, true) && Collection::heldByCirculation($collection)) {
+                // Hanya ditolak bila memang ada pinjaman/reservasi yang memegang eksemplar ini.
+                // Status sirkulasi tanpa transaksi (data lama yang salah) boleh dibetulkan dari sini.
                 $validator->errors()->add(
                     'availability_status',
                     'Eksemplar ini sedang dalam proses sirkulasi. Selesaikan lewat menu Pengembalian atau Reservasi sebelum mengubah statusnya.'

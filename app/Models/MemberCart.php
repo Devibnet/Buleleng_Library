@@ -21,8 +21,6 @@ class MemberCart extends Model
         'item_call_number',
         'item_barcode',
         'description',
-        'fine_amount',
-        'paid_amount',
         'handled_by',
         'action_status',
         'action_notes',
@@ -45,8 +43,6 @@ class MemberCart extends Model
             'is_resolved'      => 'boolean',
             'reported_date'    => 'date',
             'resolved_at'      => 'datetime',
-            'fine_amount'      => 'decimal:2',
-            'paid_amount'      => 'decimal:2',
             'followup_history' => 'array',
         ];
     }

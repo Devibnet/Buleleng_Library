@@ -190,9 +190,11 @@ class CirculationService
     }
 
     /**
-     * 4. DASHBOARD OPERATOR: Tandai Buku Tidak Ditemukan / Hilang di Rak (markUnavailable)
-     * - Diubah ke status UNAVAILABLE
-     * - Mengembalikan stok available_copies (+1) dan membatalkan reservasi
+     * 4. DASHBOARD OPERATOR: Tandai Buku Tidak Tersedia (markUnavailable)
+     * - Reservasi diubah ke UNAVAILABLE, kuota anggota kembali
+     * - Masih PENDING_CHECK (buku tidak ditemukan di rak): eksemplar menjadi MISSING ("perlu dicari"),
+     *   tidak dihitung tersedia dan tidak bisa direservasi lagi sampai petugas menandainya ditemukan.
+     * - Sudah READY_FOR_PICKUP (buku sudah di loket): eksemplar dikembalikan ke rak (AVAILABLE).
      */
     public function markUnavailable($loanId, ?string $reason = null, ?int $operatorAdminId = null): Loan
     {
@@ -206,19 +208,48 @@ class CirculationService
                 throw new Exception("Transaksi reservasi dengan ID/Kode '{$loanId}' tidak ditemukan.");
             }
 
+            $notFoundOnShelf = $loan->status === Loan::STATUS_PENDING_CHECK;
+
             $loan->update([
                 'status'             => Loan::STATUS_UNAVAILABLE,
                 'created_by_user_id' => $operatorAdminId ?? $loan->created_by_user_id,
             ]);
 
-            if ($loan->collection) {
-                $loan->collection->update(['availability_status' => 'AVAILABLE']);
-                if ($loan->collection->catalog) {
-                    $loan->collection->catalog->recalculateCopies();
-                }
+            $collection = $loan->collection;
+            if ($collection && in_array($collection->availability_status, ['PENDING_CHECK', 'READY_FOR_PICKUP', 'RESERVED'], true)) {
+                $collection->update([
+                    'availability_status' => $notFoundOnShelf ? Collection::STATUS_MISSING : 'AVAILABLE',
+                ]);
             }
+            $collection?->catalog?->recalculateCopies();
 
             return $loan;
+        });
+    }
+
+    /**
+     * Eksemplar berstatus MISSING ("perlu dicari") sudah ditemukan kembali: kembalikan ke rak.
+     */
+    public function markCollectionFound(int $loanId): Loan
+    {
+        return DB::transaction(function () use ($loanId) {
+            $loan = Loan::whereNotNull('reservation_code')->with('collection.catalog')->find($loanId);
+            $collection = $loan?->collection;
+
+            if (! $collection) {
+                throw new Exception('Eksemplar reservasi ini tidak ditemukan.');
+            }
+
+            $collection = Collection::where('id', $collection->id)->lockForUpdate()->first();
+
+            if ($collection->availability_status !== Collection::STATUS_MISSING) {
+                throw new Exception("Eksemplar {$collection->barcode_no} tidak sedang berstatus perlu dicari.");
+            }
+
+            $collection->update(['availability_status' => 'AVAILABLE']);
+            $collection->catalog?->recalculateCopies();
+
+            return $loan->fresh(['collection.catalog']);
         });
     }
 
@@ -361,7 +392,7 @@ class CirculationService
     /**
      * 2c. FUNGSI OPERATOR: Pengembalian Buku (processReturn)
      * - Cari transaksi status == 'BORROWED' / 'OVERDUE'
-     * - Hitung denda keterlambatan jika now() > due_date
+     * - Hitung jumlah hari terlambat jika now() > due_date (DAPD Buleleng tidak memberlakukan denda)
      * - Ubah status = 'RETURNED', return_date = now
      * - Kelola kondisi fisik dan status ketersediaan eksemplar (jika rusak -> karantina)
      */
@@ -401,8 +432,6 @@ class CirculationService
             $today = now()->startOfDay();
             $dueDate = $loan->due_date ? $loan->due_date->startOfDay() : $today;
             $lateDays = 0;
-            // Kebijakan DAPD Buleleng: Bebas denda untuk seluruh anggota
-            $fineAmount = 0;
 
             if ($today->greaterThan($dueDate)) {
                 $lateDays = (int) $dueDate->diffInDays($today);
@@ -413,7 +442,6 @@ class CirculationService
                 'status'              => Loan::STATUS_RETURNED,
                 'return_date'         => now()->toDateString(),
                 'late_days'           => $lateDays,
-                'fine_amount'         => 0,
                 'returned_by_user_id' => $operatorAdminId,
             ]);
 

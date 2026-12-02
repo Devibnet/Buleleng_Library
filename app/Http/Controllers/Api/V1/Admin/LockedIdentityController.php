@@ -92,8 +92,8 @@ class LockedIdentityController extends Controller
             'masked_number'    => $lock->masked_number,
             'has_number'       => $lock->nik_hash !== null,
             'former_member_no' => $lock->former_member_no,
-            'cases'            => $cases->values()->all(),
-            'outstanding'      => $cases->sum(fn ($c) => max(0, (float) ($c['fine_amount'] ?? 0) - (float) ($c['paid_amount'] ?? 0))),
+            // Catatan kasus lama bisa masih memuat nominal denda; tidak dikirim karena DAPD tidak memberlakukan denda
+            'cases'            => $cases->map(fn ($c) => collect($c)->except(['fine_amount', 'paid_amount'])->all())->values()->all(),
             'locked_at'        => $lock->locked_at?->toIso8601String(),
             'unlocked_at'      => $lock->unlocked_at?->toIso8601String(),
             'unlocked_by_name' => $lock->unlocked_by_name,

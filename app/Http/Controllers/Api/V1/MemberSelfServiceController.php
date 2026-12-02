@@ -161,7 +161,6 @@ class MemberSelfServiceController extends Controller
                     'active'        => $active->count(),
                     'overdue'       => $active->where('state', 'overdue')->count(),
                     'due_soon'      => $active->filter(fn ($l) => $l['days_left'] !== null && $l['days_left'] >= 0 && $l['days_left'] <= 2)->count(),
-                    'fine_estimate' => 0,
                     'returned'      => $loans->where('status', Loan::STATUS_RETURNED)->count(),
                 ],
                 'loans'       => $loans->values(),
@@ -292,9 +291,6 @@ class MemberSelfServiceController extends Controller
             $daysLeft === 0                         => 'due_today',
             default                                 => 'on_time',
         };
-
-        // Kebijakan DAPD Buleleng: Bebas denda uang untuk anggota
-        $fine = 0;
 
         return [
             'id'               => $loan->id,

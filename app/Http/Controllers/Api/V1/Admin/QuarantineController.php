@@ -258,7 +258,7 @@ class QuarantineController extends Controller
 
         $reason = $request->reason;
         if ($request->filled('notes')) {
-            $reason .= ' — ' . $request->notes;
+            $reason .= '. ' . $request->notes;
         }
 
         $physicalCondition = $request->input('physical_condition', 'Rusak');
@@ -356,210 +356,178 @@ class QuarantineController extends Controller
     }
 
     /**
-     * Memulihkan / Menerbitkan katalog atau eksemplar dari karantina kembali ke OPAC publik.
+     * Memulihkan / menerbitkan satu eksemplar atau satu katalog dari karantina ke OPAC publik.
+     * Body: type (collection|catalog), lalu untuk katalog: ddc_number, catalog_call_number, abstract.
+     *
+     * Jenisnya wajib disebut. Dulu id dicari sebagai eksemplar dulu lalu sebagai katalog, padahal
+     * id eksemplar dan id katalog bisa bernilai sama, sehingga item yang salah ikut terpulihkan.
      */
     public function restore(Request $request, int $id): JsonResponse
     {
-        DB::beginTransaction();
-        try {
-            // Cek jika ID adalah ID eksemplar koleksi
+        $validated = $request->validate([
+            'type'                => ['required', 'in:collection,catalog'],
+            'physical_condition'  => ['nullable', 'string', 'max:50'],
+            'ddc_number'          => ['nullable', 'string', 'max:50'],
+            'catalog_call_number' => ['nullable', 'string', 'max:100'],
+            'abstract'            => ['nullable', 'string'],
+        ], [
+            'type.required' => 'Sebutkan yang dipulihkan: eksemplar atau katalog.',
+        ]);
+
+        if ($validated['type'] === 'collection') {
             $collection = Collection::with('catalog')->find($id);
-            if ($collection && ($collection->is_quarantine || $collection->availability_status === 'QUARANTINED')) {
-                $collection->update([
-                    'is_quarantine'       => false,
-                    'availability_status' => 'AVAILABLE',
-                    'physical_condition'  => $request->input('physical_condition', 'Baik'),
-                    'quarantine_reason'   => null,
-                    'quarantine_notes'    => null,
-                ]);
-
-                if ($collection->catalog) {
-                    if ($collection->catalog->is_quarantine) {
-                        $collection->catalog->update([
-                            'is_quarantine'     => false,
-                            'quarantine_reason' => null,
-                        ]);
-                    }
-                    $collection->catalog->recalculateCopies();
-                }
-
-                DB::commit();
-
-                return response()->json([
-                    'success' => true,
-                    'message' => "Eksemplar {$collection->barcode_no} berhasil dipulihkan ke status Tersedia!",
-                    'data'    => new CollectionResource($collection->fresh('catalog')),
-                ], 200);
-            }
-
-            // Jika ID adalah ID Katalog
-            $catalog = Catalog::with('collections')->find($id);
-
-            if (!$catalog) {
+            if (! $collection || ! $this->isQuarantinedCollection($collection)) {
                 return response()->json([
                     'success' => false,
-                    'message' => "Katalog / Eksemplar #{$id} tidak ditemukan.",
+                    'message' => "Eksemplar #{$id} tidak ditemukan di karantina.",
                 ], 404);
             }
 
-            $updateData = [
-                'is_quarantine'     => false,
-                'quarantine_reason' => null,
-            ];
-
-            if ($request->filled('ddc_number')) {
-                $updateData['ddc_number'] = $request->ddc_number;
-            }
-            if ($request->filled('catalog_call_number')) {
-                $updateData['catalog_call_number'] = $request->catalog_call_number;
-            }
-            if ($request->filled('abstract')) {
-                $updateData['abstract'] = $request->abstract;
-            }
-
-            $catalog->update($updateData);
-
-            // Pulihkan eksemplar fisik katalog ini
-            Collection::where('catalog_id', $catalog->id)
-                ->where(function ($q) {
-                    $q->where('is_quarantine', true)
-                      ->orWhere('availability_status', 'QUARANTINED');
-                })
-                ->update([
-                    'is_quarantine'       => false,
-                    'availability_status' => 'AVAILABLE',
-                    'physical_condition'  => 'Baik',
-                    'quarantine_reason'   => null,
-                    'quarantine_notes'    => null,
-                ]);
-
-            if (!empty($catalog->catalog_call_number)) {
-                Collection::where('catalog_id', $catalog->id)
-                    ->where(function ($q) {
-                        $q->whereNull('exemplar_call_number')
-                          ->orWhere('exemplar_call_number', '');
-                    })
-                    ->update([
-                        'exemplar_call_number' => $catalog->catalog_call_number,
-                    ]);
-            }
-
-            $catalog->recalculateCopies();
-
-            DB::commit();
-
-            $admin = $request->user();
-            if ($admin instanceof Admin) {
-                app(AdminActivityLogger::class)->log(
-                    $request,
-                    $admin,
-                    'quarantine_moved',
-                    null,
-                    [
-                        'action' => ['from' => null, 'to' => 'Pindah ke Karantina'],
-                        'reason' => ['from' => null, 'to' => $reason],
-                    ],
-                    "Pemindahan koleksi buku ke karantina. Alasan: {$reason}.",
-                    null,
-                    'Karantina Koleksi'
-                );
-            }
+            DB::transaction(fn () => $this->restoreCollection($collection, $validated['physical_condition'] ?? 'Baik'));
+            $this->logRestore($request, 'quarantine_restored', "Pemulihan eksemplar {$collection->barcode_no} ({$collection->catalog?->title}) dari karantina.");
 
             return response()->json([
                 'success' => true,
-                'message' => "Katalog \"{$catalog->title}\" berhasil diterbitkan ke OPAC Publik!",
-                'data'    => new CatalogResource($catalog->fresh('collections')),
+                'message' => "Eksemplar {$collection->barcode_no} berhasil dipulihkan ke status Tersedia.",
+                'data'    => new CollectionResource($collection->fresh('catalog')),
             ], 200);
-        } catch (Exception $e) {
-            DB::rollBack();
+        }
+
+        $catalog = Catalog::find($id);
+        if (! $catalog) {
             return response()->json([
                 'success' => false,
-                'message' => 'Gagal memulihkan ke OPAC: ' . $e->getMessage(),
-            ], 500);
+                'message' => "Katalog #{$id} tidak ditemukan.",
+            ], 404);
+        }
+
+        $metadata = array_filter([
+            'ddc_number'          => $validated['ddc_number'] ?? null,
+            'catalog_call_number' => $validated['catalog_call_number'] ?? null,
+            'abstract'            => $validated['abstract'] ?? null,
+        ], fn ($v) => $v !== null && $v !== '');
+
+        DB::transaction(fn () => $this->restoreCatalog($catalog, $metadata));
+        $this->logRestore($request, 'quarantine_restored', "Penerbitan katalog \"{$catalog->title}\" dari karantina ke OPAC.");
+
+        return response()->json([
+            'success' => true,
+            'message' => "Katalog \"{$catalog->title}\" berhasil diterbitkan ke OPAC publik.",
+            'data'    => new CatalogResource($catalog->fresh('collections')),
+        ], 200);
+    }
+
+    /**
+     * Memulihkan massal eksemplar dan katalog terpilih ke OPAC publik.
+     * Body: collection_ids[], catalog_ids[] (dikirim terpisah, lihat restore()).
+     */
+    public function bulkRestore(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'collection_ids'   => ['nullable', 'array'],
+            'collection_ids.*' => ['integer'],
+            'catalog_ids'      => ['nullable', 'array'],
+            'catalog_ids.*'    => ['integer'],
+        ]);
+
+        $collectionIds = collect($validated['collection_ids'] ?? [])->unique()->values();
+        $catalogIds = collect($validated['catalog_ids'] ?? [])->unique()->values();
+
+        if ($collectionIds->isEmpty() && $catalogIds->isEmpty()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pilih minimal satu eksemplar atau katalog untuk dipulihkan.',
+            ], 422);
+        }
+
+        // Hanya eksemplar yang memang dikarantina; eksemplar yang sedang dipinjam tidak disentuh
+        $collections = Collection::with('catalog')->whereIn('id', $collectionIds)->get()
+            ->filter(fn (Collection $c) => $this->isQuarantinedCollection($c));
+        $catalogs = Catalog::whereIn('id', $catalogIds)->get();
+
+        DB::transaction(function () use ($collections, $catalogs) {
+            foreach ($collections as $collection) {
+                $this->restoreCollection($collection, 'Baik');
+            }
+            foreach ($catalogs as $catalog) {
+                $this->restoreCatalog($catalog, []);
+            }
+        });
+
+        $parts = array_filter([
+            $collections->count() ? $collections->count() . ' eksemplar' : null,
+            $catalogs->count() ? $catalogs->count() . ' katalog' : null,
+        ]);
+        $summary = $parts ? implode(' dan ', $parts) : 'Tidak ada item';
+        $this->logRestore($request, 'quarantine_bulk_restored', "Pemulihan massal dari karantina: {$summary}.");
+
+        return response()->json([
+            'success' => true,
+            'message' => "{$summary} berhasil dipulihkan ke status Tersedia / OPAC publik.",
+            'data'    => [
+                'restored_collections' => $collections->count(),
+                'restored_catalogs'    => $catalogs->count(),
+                'skipped_collections'  => $collectionIds->count() - $collections->count(),
+            ],
+        ], 200);
+    }
+
+    private function isQuarantinedCollection(Collection $collection): bool
+    {
+        return $collection->is_quarantine || $collection->availability_status === 'QUARANTINED';
+    }
+
+    private function restoreCollection(Collection $collection, string $condition): void
+    {
+        $collection->update([
+            'is_quarantine'       => false,
+            'availability_status' => 'AVAILABLE',
+            'physical_condition'  => $condition,
+            'quarantine_reason'   => null,
+            'quarantine_notes'    => null,
+        ]);
+
+        $catalog = $collection->catalog;
+        if ($catalog) {
+            if ($catalog->is_quarantine) {
+                $catalog->update(['is_quarantine' => false, 'quarantine_reason' => null]);
+            }
+            $catalog->recalculateCopies();
         }
     }
 
     /**
-     * Memulihkan massal katalog atau eksemplar terpilih ke OPAC publik.
+     * Terbitkan katalog dan kembalikan ke rak hanya eksemplarnya yang dikarantina.
+     * Eksemplar yang sedang dipinjam, direservasi, atau dicari tetap pada statusnya.
      */
-    public function bulkRestore(Request $request): JsonResponse
+    private function restoreCatalog(Catalog $catalog, array $metadata): void
     {
-        $request->validate([
-            'ids' => ['required', 'array', 'min:1'],
-        ]);
+        $catalog->update(array_merge(['is_quarantine' => false, 'quarantine_reason' => null], $metadata));
 
-        $ids = $request->ids;
+        Collection::where('catalog_id', $catalog->id)
+            ->where(fn ($q) => $q->where('is_quarantine', true)->orWhere('availability_status', 'QUARANTINED'))
+            ->update([
+                'is_quarantine'       => false,
+                'availability_status' => 'AVAILABLE',
+                'physical_condition'  => 'Baik',
+                'quarantine_reason'   => null,
+                'quarantine_notes'    => null,
+            ]);
 
-        DB::beginTransaction();
-        try {
-            $collections = Collection::whereIn('id', $ids)->get();
-            $catalogs = Catalog::whereIn('id', $ids)->get();
-            $catalogsToSync = [];
+        if (! empty($catalog->catalog_call_number)) {
+            Collection::where('catalog_id', $catalog->id)
+                ->where(fn ($q) => $q->whereNull('exemplar_call_number')->orWhere('exemplar_call_number', ''))
+                ->update(['exemplar_call_number' => $catalog->catalog_call_number]);
+        }
 
-            if ($collections->isNotEmpty()) {
-                foreach ($collections as $col) {
-                    $col->update([
-                        'is_quarantine'       => false,
-                        'availability_status' => 'AVAILABLE',
-                        'physical_condition'  => 'Baik',
-                        'quarantine_reason'   => null,
-                        'quarantine_notes'    => null,
-                    ]);
-                    $catalogsToSync[] = $col->catalog_id;
-                }
-            }
+        $catalog->recalculateCopies();
+    }
 
-            if ($catalogs->isNotEmpty()) {
-                foreach ($catalogs as $cat) {
-                    $cat->update([
-                        'is_quarantine'     => false,
-                        'quarantine_reason' => null,
-                    ]);
-                    Collection::where('catalog_id', $cat->id)->update([
-                        'is_quarantine'       => false,
-                        'availability_status' => 'AVAILABLE',
-                        'physical_condition'  => 'Baik',
-                        'quarantine_reason'   => null,
-                        'quarantine_notes'    => null,
-                    ]);
-                    $catalogsToSync[] = $cat->id;
-                }
-            }
-
-            foreach (array_unique($catalogsToSync) as $catId) {
-                $cat = Catalog::find($catId);
-                $cat?->recalculateCopies();
-            }
-
-            DB::commit();
-
-            $admin = $request->user();
-            if ($admin instanceof Admin) {
-                app(AdminActivityLogger::class)->log(
-                    $request,
-                    $admin,
-                    'quarantine_moved',
-                    null,
-                    [
-                        'action' => ['from' => null, 'to' => 'Pindah ke Karantina'],
-                        'reason' => ['from' => null, 'to' => $reason],
-                    ],
-                    "Pemindahan koleksi buku ke karantina. Alasan: {$reason}.",
-                    null,
-                    'Karantina Koleksi'
-                );
-            }
-
-            return response()->json([
-                'success' => true,
-                'message' => count($ids) . ' item berhasil dipulihkan ke status Tersedia / OPAC Publik!',
-            ], 200);
-        } catch (Exception $e) {
-            DB::rollBack();
-            return response()->json([
-                'success' => false,
-                'message' => 'Gagal memulihkan massal: ' . $e->getMessage(),
-            ], 500);
+    private function logRestore(Request $request, string $action, string $description): void
+    {
+        $admin = $request->user();
+        if ($admin instanceof Admin) {
+            app(AdminActivityLogger::class)->log($request, $admin, $action, null, [], $description, null, 'Karantina Koleksi');
         }
     }
 
@@ -568,53 +536,48 @@ class QuarantineController extends Controller
      */
     public function bulkDestroy(Request $request): JsonResponse
     {
-        $request->validate([
-            'ids' => ['required', 'array', 'min:1'],
+        // Id eksemplar dan id katalog dikirim terpisah. Dulu satu daftar "ids" dipakai untuk keduanya,
+        // sehingga menghapus eksemplar #N ikut menghapus katalog lain yang kebetulan ber-id N.
+        $validated = $request->validate([
+            'collection_ids'   => ['nullable', 'array'],
+            'collection_ids.*' => ['integer'],
+            'catalog_ids'      => ['nullable', 'array'],
+            'catalog_ids.*'    => ['integer'],
         ]);
 
-        $ids = $request->ids;
+        $collectionIds = collect($validated['collection_ids'] ?? [])->unique()->values();
+        $catalogIds = collect($validated['catalog_ids'] ?? [])->unique()->values();
+
+        if ($collectionIds->isEmpty() && $catalogIds->isEmpty()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pilih minimal satu eksemplar atau katalog untuk dihapus.',
+            ], 422);
+        }
+
+        // Eksemplar yang ikut terhapus: yang dipilih langsung dan semua eksemplar milik katalog yang dipilih
+        $affectedCollectionIds = $collectionIds->merge(Collection::whereIn('catalog_id', $catalogIds)->pluck('id'));
+        if ($blocked = Collection::deletionBlockReason($affectedCollectionIds)) {
+            return response()->json(['success' => false, 'message' => $blocked], 422);
+        }
 
         DB::beginTransaction();
         try {
-            $collections = Collection::whereIn('id', $ids)->get();
-            $catalogsToSync = [];
+            $collections = Collection::whereIn('id', $collectionIds)->get();
+            $catalogsToSync = $collections->pluck('catalog_id')->unique()->diff($catalogIds);
 
             foreach ($collections as $col) {
-                $catalogsToSync[] = $col->catalog_id;
                 $col->delete();
             }
 
-            Collection::whereIn('catalog_id', $ids)->delete();
-            Catalog::whereIn('id', $ids)->delete();
+            Collection::whereIn('catalog_id', $catalogIds)->delete();
+            Catalog::whereIn('id', $catalogIds)->delete();
 
-            foreach (array_unique($catalogsToSync) as $catId) {
-                $cat = Catalog::find($catId);
-                $cat?->recalculateCopies();
+            foreach ($catalogsToSync as $catId) {
+                Catalog::find($catId)?->recalculateCopies();
             }
 
             DB::commit();
-
-            $admin = $request->user();
-            if ($admin instanceof Admin) {
-                app(AdminActivityLogger::class)->log(
-                    $request,
-                    $admin,
-                    'quarantine_moved',
-                    null,
-                    [
-                        'action' => ['from' => null, 'to' => 'Pindah ke Karantina'],
-                        'reason' => ['from' => null, 'to' => $reason],
-                    ],
-                    "Pemindahan koleksi buku ke karantina. Alasan: {$reason}.",
-                    null,
-                    'Karantina Koleksi'
-                );
-            }
-
-            return response()->json([
-                'success' => true,
-                'message' => count($ids) . ' item karantina berhasil dihapus permanen.',
-            ], 200);
         } catch (Exception $e) {
             DB::rollBack();
             return response()->json([
@@ -622,6 +585,34 @@ class QuarantineController extends Controller
                 'message' => 'Gagal menghapus massal: ' . $e->getMessage(),
             ], 500);
         }
+
+        $summary = trim(
+            ($collections->count() ? $collections->count() . ' eksemplar' : '')
+            . ($collections->count() && $catalogIds->count() ? ' dan ' : '')
+            . ($catalogIds->count() ? $catalogIds->count() . ' katalog' : '')
+        );
+
+        $admin = $request->user();
+        if ($admin instanceof Admin) {
+            app(AdminActivityLogger::class)->log(
+                $request,
+                $admin,
+                'quarantine_bulk_deleted',
+                null,
+                [
+                    'barcode_no'  => ['from' => $collections->pluck('barcode_no')->implode(', ') ?: null, 'to' => null],
+                    'catalog_ids' => ['from' => $catalogIds->implode(', ') ?: null, 'to' => null],
+                ],
+                "Penghapusan permanen dari Karantina Koleksi: {$summary}.",
+                null,
+                'Karantina Koleksi'
+            );
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => "{$summary} berhasil dihapus permanen.",
+        ], 200);
     }
 
     /**

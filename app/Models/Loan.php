@@ -37,7 +37,6 @@ class Loan extends Model
         'late_days',
         'extension_count',
         'status',
-        'fine_amount',
         'due_reminder_sent_at',
         'created_by_user_id',
         'returned_by_user_id',
@@ -58,7 +57,6 @@ class Loan extends Model
             'return_date'     => 'date',
             'late_days'       => 'integer',
             'extension_count'      => 'integer',
-            'fine_amount'          => 'decimal:2',
             'due_reminder_sent_at' => 'datetime',
         ];
     }

@@ -13,10 +13,6 @@ class MemberCartResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
-        $fine = (float) ($this->fine_amount ?? 0);
-        $paid = (float) ($this->paid_amount ?? 0);
-        $remaining = max(0, $fine - $paid);
-
         $member = $this->relationLoaded('member') && $this->member ? $this->member : null;
         $memberData = null;
         if ($member) {
@@ -49,11 +45,10 @@ class MemberCartResource extends JsonResource
             ];
         }
 
-        // Format problem type label (Perpustakaan Bebas Denda Uang)
+        // DAPD Buleleng tidak memberlakukan sanksi denda; sanksinya pembekuan hak pinjam
         $problemTypeLabels = [
             'BUKU_HILANG'       => 'Buku Hilang',
             'TELAT'             => 'Keterlambatan Pengembalian',
-            'DENDA_MENUMPUK'    => 'Keterlambatan Berulang',
             'KOLEKSI_RUSAK'     => 'Koleksi Rusak Berat',
             'ANOMALI_IDENTITAS' => 'Anomali NIK / Ganda',
             'LAINNYA'           => 'Pelanggaran Tata Tertib',
@@ -74,7 +69,7 @@ class MemberCartResource extends JsonResource
 
         // Lama keterlambatan dihitung dari tanggal jatuh tempo peminjaman, bukan teks yang disimpan saat sinkron
         $lateText = $this->late_duration_text;
-        if (in_array($this->problem_type, ['TELAT', 'DENDA_MENUMPUK'], true)
+        if ($this->problem_type === 'TELAT'
             && $this->relationLoaded('loan') && $this->loan && $this->loan->due_date) {
             try {
                 $due = Carbon::parse($this->loan->due_date)->startOfDay();
@@ -106,10 +101,6 @@ class MemberCartResource extends JsonResource
             'item_call_number'       => $this->item_call_number,
             'item_barcode'           => $this->item_barcode,
             'description'            => $this->description,
-            'fine_amount'            => 0,
-            'paid_amount'            => 0,
-            'remaining_amount'       => 0,
-            'remaining_debt'         => 0,
             'handled_by'             => $this->handled_by ?: 'Petugas Sirkulasi',
             'action_status'          => $actualStatus,
             'action_status_label'    => $actualStatusLabel,

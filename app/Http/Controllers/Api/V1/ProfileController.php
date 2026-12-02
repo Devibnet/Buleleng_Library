@@ -525,8 +525,6 @@ class ProfileController extends Controller
                         'item_call_number'   => $c->item_call_number,
                         'item_barcode'       => $c->item_barcode,
                         'description'        => $c->description,
-                        'fine_amount'        => (float) $c->fine_amount,
-                        'paid_amount'        => (float) $c->paid_amount,
                         'reported_date'      => $c->reported_date?->toDateString(),
                         'late_duration_text' => $c->late_duration_text,
                         'action_status'      => $c->action_status,

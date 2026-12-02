@@ -37,6 +37,22 @@ class BorrowingController extends Controller
     }
 
     /**
+     * GET /api/v1/admin/circulation/borrow/config
+     * Durasi pinjam standar dari Pengaturan Sistem, untuk nilai awal di loket.
+     */
+    public function config(): JsonResponse
+    {
+        return response()->json([
+            'success' => true,
+            'message' => 'Pengaturan peminjaman berhasil diambil.',
+            'data'    => [
+                'loan_duration_days' => min(max((int) get_setting('loan_duration_days', 7), 1), 30),
+                'max_duration_days'  => 30,
+            ],
+        ]);
+    }
+
+    /**
      * GET /api/v1/admin/circulation/borrow/member?code=...
      * Identifikasi anggota berdasarkan nomor anggota / NIK / email beserta sisa kuota pinjam.
      */

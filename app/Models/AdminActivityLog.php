@@ -99,5 +99,8 @@ class AdminActivityLog extends Model
         // 7. Loker Penitipan
         'locker_borrowed'          => 'Peminjaman Loker',
         'locker_returned'          => 'Pengembalian Kunci Loker',
+
+        // 8. Pengaturan Website
+        'site_settings_updated'    => 'Pengaturan Website Diperbarui',
     ];
 }

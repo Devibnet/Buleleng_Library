@@ -58,27 +58,6 @@ if (app()->environment('local')) {
         return redirect()->route('member.register.complete');
     })->name('test.google.flow');
 
-    // Quick Auto Login Member Test Route
-    Route::get('/test-login-member', function () {
-        $member = \App\Models\Member::firstOrCreate(
-            ['email' => 'angga.member@buleleng.go.id'],
-            [
-                'member_no'           => \App\Models\Member::generateMemberNo(),
-                'name'                => 'Angga Prabaswara',
-                'password'            => \Illuminate\Support\Facades\Hash::make('password123'),
-                'ktp_address'         => 'Jl. Ngurah Rai No. 10 Singaraja',
-                'residential_address' => 'Jl. Ngurah Rai No. 10 Singaraja',
-                'place_of_birth'      => 'Singaraja',
-                'date_of_birth'       => '1995-08-17',
-                'job_category'        => 'MAHASISWA',
-                'institution_name'    => 'Undiksha',
-                'phone_number'        => '081234567890',
-            ]
-        );
-        Auth::guard('member')->login($member);
-        return redirect()->route('member.reservation')->with('success', "Login otomatis sebagai Member: {$member->name}");
-    })->name('test.login.member');
-
     // Quick Auto Login Admin Operator Test Route
     Route::get('/test-login-admin/{role?}', function ($role = 'operator') {
         $admin = \App\Models\Admin::where('role', $role)->first();

@@ -9,6 +9,7 @@ use App\Models\MemberCart;
 use Carbon\Carbon;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 
 class ProblemMemberSeeder extends Seeder
 {
@@ -17,6 +18,8 @@ class ProblemMemberSeeder extends Seeder
      */
     public function run(): void
     {
+        $defaultPasswordHash = Hash::make(trim((string) env('SEED_MEMBER_PASSWORD', '')) ?: Str::random(32));
+
         // 1. Featured Member 1: I Putu Gede Arimbawa
         $m1 = Member::firstOrCreate(
             ['member_no' => 'AGT-2024-00812'],
@@ -28,8 +31,8 @@ class ProblemMemberSeeder extends Seeder
                 'job_category'        => 'MAHASISWA',
                 'institution_name'    => 'Universitas Pendidikan Ganesha',
                 'phone_number'        => '0819-3542-8819',
-                'email'               => 'arimbawa.putu@undiksha.ac.id',
-                'password'            => Hash::make('password'),
+                'email'               => 'kasus-00812@example.test',
+                'password'            => $defaultPasswordHash,
                 'ktp_address'         => 'Jl. Udayana No. 11, Singaraja, Buleleng',
                 'residential_address' => 'Jl. Udayana No. 11, Singaraja, Buleleng',
                 'status'              => 'Akses Dibekukan',
@@ -48,8 +51,8 @@ class ProblemMemberSeeder extends Seeder
                 'job_category'        => 'PELAJAR',
                 'institution_name'    => 'SMP Negeri 1 Singaraja',
                 'phone_number'        => '0857-3911-0422',
-                'email'               => 'wahyu.praditya@smp1singaraja.sch.id',
-                'password'            => Hash::make('password'),
+                'email'               => 'kasus-04491@example.test',
+                'password'            => $defaultPasswordHash,
                 'ktp_address'         => 'Jl. Gajah Mada No. 4, Singaraja',
                 'residential_address' => 'Jl. Gajah Mada No. 4, Singaraja',
                 'status'              => 'Peringatan ke-2',
@@ -68,8 +71,8 @@ class ProblemMemberSeeder extends Seeder
                 'job_category'        => 'UMUM',
                 'institution_name'    => 'Bappeda Kabupaten Buleleng',
                 'phone_number'        => '0812-4688-9081',
-                'email'               => 'dewa.sukadana@bulelengkab.go.id',
-                'password'            => Hash::make('password'),
+                'email'               => 'kasus-00129@example.test',
+                'password'            => $defaultPasswordHash,
                 'ktp_address'         => 'Komp. Pemda Buleleng Blok B-12, Singaraja',
                 'residential_address' => 'Komp. Pemda Buleleng Blok B-12, Singaraja',
                 'status'              => 'Dalam Mediasi',
@@ -88,8 +91,8 @@ class ProblemMemberSeeder extends Seeder
                 'job_category'        => 'MAHASISWA',
                 'institution_name'    => 'STAHN Mpu Kuturan Singaraja',
                 'phone_number'        => '0877-6288-3341',
-                'email'               => 'mirah.kusuma@stahnmpukuturan.ac.id',
-                'password'            => Hash::make('password'),
+                'email'               => 'kasus-01889@example.test',
+                'password'            => $defaultPasswordHash,
                 'ktp_address'         => 'Jl. Pulau Komodo Gg. Melati No. 8, Singaraja',
                 'residential_address' => 'Jl. Pulau Komodo Gg. Melati No. 8, Singaraja',
                 'status'              => 'Akses Dibekukan',
@@ -108,8 +111,8 @@ class ProblemMemberSeeder extends Seeder
                 'job_category'        => 'UMUM',
                 'institution_name'    => 'Wiraswasta Kec. Sukasada',
                 'phone_number'        => '0821-0000-0000', // Invalid / flagged
-                'email'               => 'agus.triadi@gmail.com',
-                'password'            => Hash::make('password'),
+                'email'               => 'kasus-01103@example.test',
+                'password'            => $defaultPasswordHash,
                 'ktp_address'         => 'Desa Panji Anom, Kec. Sukasada, Kab. Buleleng',
                 'residential_address' => 'Desa Panji Anom, Kec. Sukasada, Kab. Buleleng',
                 'status'              => 'Menunggu Konfirmasi',
@@ -288,7 +291,7 @@ class ProblemMemberSeeder extends Seeder
                     'job_category'        => 'UMUM',
                     'institution_name'    => $item[1],
                     'phone_number'        => $item[2],
-                    'password'            => Hash::make('password'),
+                    'password'            => $defaultPasswordHash,
                     'ktp_address'         => 'Kabupaten Buleleng',
                     'residential_address' => 'Kabupaten Buleleng',
                     'status'              => 'Akses Dibekukan',
@@ -341,7 +344,7 @@ class ProblemMemberSeeder extends Seeder
                     'job_category'        => 'PELAJAR',
                     'institution_name'    => $item[1],
                     'phone_number'        => $item[2],
-                    'password'            => Hash::make('password'),
+                    'password'            => $defaultPasswordHash,
                     'ktp_address'         => 'Kec. Buleleng, Kab. Buleleng',
                     'residential_address' => 'Kec. Buleleng, Kab. Buleleng',
                     'status'              => ($idx % 3 === 0) ? 'Peringatan ke-1' : 'Peringatan ke-2',
@@ -390,7 +393,7 @@ class ProblemMemberSeeder extends Seeder
                     'job_category'        => 'MAHASISWA',
                     'institution_name'    => $item[1],
                     'phone_number'        => $item[2],
-                    'password'            => Hash::make('password'),
+                    'password'            => $defaultPasswordHash,
                     'ktp_address'         => 'Kab. Buleleng',
                     'residential_address' => 'Kab. Buleleng',
                     'status'              => 'Akses Dibekukan',

@@ -340,9 +340,10 @@ class CirculationController extends Controller
         ]);
 
         try {
+            $defaultDays = min(max((int) get_setting('loan_duration_days', 7), 1), 30);
             $loan = $this->circulationService->processRenewal(
                 $request->input('book_barcode'),
-                (int) ($request->input('extension_days', 7))
+                (int) $request->input('extension_days', $defaultDays)
             );
 
             $loan->load(['member', 'collection.catalog']);

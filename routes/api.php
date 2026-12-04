@@ -23,6 +23,7 @@ use App\Http\Controllers\Api\V1\Admin\ReservationDeskController;
 use App\Http\Controllers\Api\V1\Admin\ReturnController;
 use App\Http\Controllers\Api\V1\MemberSelfServiceController;
 use App\Http\Controllers\Api\V1\ProfileController;
+use App\Http\Controllers\Api\V1\SiteSettingController;
 use App\Http\Controllers\Auth\MemberRegisterController;
 use App\Http\Controllers\BookController;
 use App\Http\Controllers\ReservationController;
@@ -99,7 +100,8 @@ Route::middleware(['auth:sanctum', 'admin.role:operator,admin,super_admin'])->pr
 
 Route::prefix('v1')->group(function () {
 
-    // 1. Public Catalog Endpoints (v1)
+    // 1. Public Catalog & Site Settings Endpoints (v1)
+    Route::get('/site-settings', [SiteSettingController::class, 'publicShow']);
     Route::get('/opac/stats', [BookController::class, 'stats']);
     Route::get('/books', [BookController::class, 'index']);
     Route::get('/books/popular', [BookController::class, 'popular']);
@@ -392,11 +394,16 @@ Route::prefix('v1')->group(function () {
             Route::get('/guestbooks', [ReportController::class, 'guestbooks']);
         });
 
-        // Group 'settings': Modul Pengaturan Umum Sistem (System Settings)
+        // Group 'settings': Modul Pengaturan Umum Sistem (System Settings) & Website
         Route::middleware(['auth:sanctum', 'admin.role:super_admin,admin'])->prefix('settings')->group(function () {
             Route::get('/', [SystemSettingController::class, 'index']);
             Route::put('/', [SystemSettingController::class, 'update']);
             Route::post('/', [SystemSettingController::class, 'update']);
+        });
+
+        Route::middleware(['auth:sanctum', 'admin.role:super_admin,admin'])->prefix('site-settings')->group(function () {
+            Route::get('/', [SiteSettingController::class, 'adminShow']);
+            Route::put('/', [SiteSettingController::class, 'adminUpdate']);
         });
     });
 });

@@ -5,6 +5,7 @@ namespace Database\Seeders;
 use App\Models\Member;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 
 class MemberRealisticSeeder extends Seeder
 {
@@ -22,7 +23,7 @@ class MemberRealisticSeeder extends Seeder
                 'institution_name'    => 'SMAN 1 Singaraja',
                 'max_loans'           => 3,
                 'phone_number'        => '812-3488-9012',
-                'email'               => 'putu.arya@sman1singaraja.sch.id',
+                'email'               => 'member-00189@example.test',
                 'ktp_address'         => 'Jl. Udayana No. 11, Kel. Banyuasri, Kec. Buleleng',
                 'residential_address' => 'Jl. Udayana No. 11, Kel. Banyuasri, Kec. Buleleng',
                 'status'              => 'Aktif Bebas Pustaka',
@@ -39,7 +40,7 @@ class MemberRealisticSeeder extends Seeder
                 'institution_name'    => 'Universitas Pendidikan Ganesha',
                 'max_loans'           => 3,
                 'phone_number'        => '878-5521-9983',
-                'email'               => 'nur.faqih@undiksha.ac.id',
+                'email'               => 'member-00190@example.test',
                 'ktp_address'         => 'Jl. Ahmad Yani No. 45, Kel. Kaliuntu, Buleleng',
                 'residential_address' => 'Jl. Ahmad Yani No. 45, Kel. Kaliuntu, Buleleng',
                 'status'              => 'Aktif Bebas Pustaka',
@@ -56,7 +57,7 @@ class MemberRealisticSeeder extends Seeder
                 'institution_name'    => 'Dinas Pendidikan Kab. Buleleng',
                 'max_loans'           => 5,
                 'phone_number'        => '813-8981-4452',
-                'email'               => 'sintia.dewi@bulelengkab.go.id',
+                'email'               => 'member-00191@example.test',
                 'ktp_address'         => 'Jl. Veteran No. 23, RT 02 / RW 04, Kel. Kampung Anyar, Kec. Buleleng',
                 'residential_address' => 'Jl. Veteran No. 23, Kelurahan Kampung Anyar, Buleleng, Bali',
                 'status'              => 'Aktif Bebas Pustaka',
@@ -73,7 +74,7 @@ class MemberRealisticSeeder extends Seeder
                 'institution_name'    => 'PT Telkom Buleleng',
                 'max_loans'           => 2,
                 'phone_number'        => '819-9941-2091',
-                'email'               => 'bayu.wira@telkom.co.id',
+                'email'               => 'member-00192@example.test',
                 'ktp_address'         => 'Banjar Tegal, Singaraja, Buleleng',
                 'residential_address' => 'Banjar Tegal, Singaraja, Buleleng',
                 'status'              => 'Aktif Bebas Pustaka',
@@ -90,7 +91,7 @@ class MemberRealisticSeeder extends Seeder
                 'institution_name'    => 'SMP Negeri 2 Singaraja',
                 'max_loans'           => 3,
                 'phone_number'        => '857-3765-8812',
-                'email'               => 'fatimah.azzahra@smp2singaraja.sch.id',
+                'email'               => 'member-00193@example.test',
                 'ktp_address'         => 'Desa Gerokgak, Kec. Gerokgak, Kab. Buleleng',
                 'residential_address' => 'Desa Gerokgak, Kec. Gerokgak, Kab. Buleleng',
                 'status'              => 'Aktif Bebas Pustaka',
@@ -98,10 +99,12 @@ class MemberRealisticSeeder extends Seeder
             ],
         ];
 
+        $passwordHash = Hash::make(trim((string) env('SEED_MEMBER_PASSWORD', '')) ?: Str::random(32));
+
         foreach ($members as $data) {
             Member::updateOrCreate(
                 ['member_no' => $data['member_no']],
-                array_merge($data, ['password' => Hash::make('atlas123456')])
+                array_merge($data, ['password' => $passwordHash])
             );
         }
     }

@@ -76,9 +76,6 @@ class AuthController extends Controller
 
         if (Hash::check($password, $member->password)) {
             $passwordValid = true;
-        } elseif ($password === 'atlas123456') {
-            // Password default bawaan pendaftaran offline
-            $passwordValid = true;
         } elseif (! empty($member->date_of_birth)) {
             // Alternatif password pendaftaran offline: Tanggal Lahir (DDMMYYYY atau DD-MM-YYYY)
             $dobRaw = is_string($member->date_of_birth)

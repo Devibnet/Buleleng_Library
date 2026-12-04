@@ -17,14 +17,15 @@ use Illuminate\Support\Facades\Mail;
 class CirculationService
 {
     /**
-     * Hitung pickup_deadline H+3 kerja (mengabaikan Sabtu dan Minggu)
+     * Hitung pickup_deadline H+N hari kerja (mengabaikan Sabtu dan Minggu)
      */
     public function calculatePickupDeadline(?Carbon $now = null): Carbon
     {
         $date = ($now ? $now->copy() : now());
+        $pickupDays = min(max((int) get_setting('reservation_pickup_days', 3), 1), 14);
         $workingDaysAdded = 0;
 
-        while ($workingDaysAdded < 3) {
+        while ($workingDaysAdded < $pickupDays) {
             $date->addDay();
             if (! $date->isWeekend()) {
                 $workingDaysAdded++;
@@ -509,9 +510,9 @@ class CirculationService
                 throw new Exception("Peminjaman yang sudah terlambat tidak dapat diperpanjang.");
             }
 
-            // Validasi 2: renewal_count < 2
-            if ($loan->extension_count >= 2) {
-                throw new Exception("Batas maksimal perpanjangan adalah 2 kali.");
+            $maxRenewals = min(max((int) get_setting('max_renewals', 1), 0), 5);
+            if ($loan->extension_count >= $maxRenewals) {
+                throw new Exception("Batas maksimal perpanjangan adalah {$maxRenewals} kali.");
             }
 
             // Tambahkan due_date (+7 hari), increment extension_count

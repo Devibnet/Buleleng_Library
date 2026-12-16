@@ -230,37 +230,42 @@ class BookManagementController extends Controller
                 ]);
             }
 
-            // Buat 1 eksemplar fisik di tabel collections
-            if (empty($validated['barcode_no'])) {
-                $baseBarcode = 'BC-' . date('Ymd') . '-' . str_pad((string) $catalog->id, 4, '0', STR_PAD_LEFT);
-                $barcode = $baseBarcode;
-                $counter = 1;
-                while (Collection::where('barcode_no', $barcode)->exists()) {
-                    $barcode = $baseBarcode . '-' . $counter;
+            // Satu eksemplar fisik per No. Induk (rentang sudah dipecah & dicek unik oleh StoreBookRequest)
+            $itemNumbers = $request->itemNumbers();
+            $baseBarcode = $validated['barcode_no']
+                ?? 'BC-' . date('Ymd') . '-' . str_pad((string) $catalog->id, 4, '0', STR_PAD_LEFT);
+            $createdCollections = [];
+
+            foreach ($itemNumbers as $i => $itemNumber) {
+                // ID Buku isian petugas dipakai apa adanya untuk eksemplar pertama
+                $barcode = ($i === 0 && ! empty($validated['barcode_no'])) ? $baseBarcode : null;
+                $counter = $i;
+                while ($barcode === null || Collection::where('barcode_no', $barcode)->exists()) {
+                    $barcode = $counter === 0 ? $baseBarcode : $baseBarcode . '-' . $counter;
                     $counter++;
                 }
-            } else {
-                $barcode = $validated['barcode_no'];
-            }
 
-            $collection = Collection::create([
-                'catalog_id'            => $catalog->id,
-                'item_number'           => $validated['item_number'] ?? ('ITM-' . $catalog->id),
-                'barcode_no'            => $barcode,
-                'rfid_no'               => $validated['rfid_no'] ?? null,
-                'exemplar_call_number'  => $validated['exemplar_call_number'] ?? $catalog->catalog_call_number,
-                'procurement_date'      => $validated['procurement_date'] ?? now(),
-                'source_type'           => $validated['source_type'] ?? 'Pembelian',
-                'source_name'           => $validated['source_name'] ?? null,
-                'currency'              => $validated['currency'] ?? 'IDR',
-                'price'                 => $validated['price'] ?? 0,
-                'library_location_code' => $validated['library_location_code'] ?? 'PUSDA',
-                'room_location_code'    => $validated['room_location_code'] ?? 'Lantai 1',
-                'access_type'           => $validated['access_type'] ?? 'Dapat Dipinjam',
-                'category'              => $validated['category'] ?? 'Koleksi Umum',
-                'availability_status'   => $validated['availability_status'] ?? 'AVAILABLE',
-                'is_quarantine'         => $validated['collection_is_quarantine'] ?? false,
-            ]);
+                $createdCollections[] = Collection::create([
+                    'catalog_id'            => $catalog->id,
+                    'item_number'           => $itemNumber,
+                    'barcode_no'            => $barcode,
+                    'rfid_no'               => $i === 0 ? ($validated['rfid_no'] ?? null) : null,
+                    'exemplar_call_number'  => $validated['exemplar_call_number'] ?? $catalog->catalog_call_number,
+                    'procurement_date'      => $validated['procurement_date'] ?? now(),
+                    'source_type'           => $validated['source_type'] ?? 'Pembelian',
+                    'source_name'           => $validated['source_name'] ?? null,
+                    'currency'              => $validated['currency'] ?? 'IDR',
+                    'price'                 => $validated['price'] ?? 0,
+                    'library_location_code' => $validated['library_location_code'] ?? 'PUSDA',
+                    'room_location_code'    => $validated['room_location_code'] ?? 'Lantai 1',
+                    'access_type'           => $validated['access_type'] ?? 'Dapat Dipinjam',
+                    'category'              => $validated['category'] ?? 'Koleksi Umum',
+                    'availability_status'   => $validated['availability_status'] ?? 'AVAILABLE',
+                    'is_quarantine'         => $validated['collection_is_quarantine'] ?? false,
+                ]);
+            }
+            $collection = $createdCollections[0];
+            $copyCount = count($createdCollections);
 
             // Sync total & available copies di katalog
             $this->syncCatalogCopyCounts($catalog->id);
@@ -277,8 +282,11 @@ class BookManagementController extends Controller
                     [
                         'title'      => ['from' => null, 'to' => $catalog->title],
                         'barcode_no' => ['from' => null, 'to' => $collection->barcode_no],
+                        'item_number' => ['from' => null, 'to' => $copyCount > 1
+                            ? $itemNumbers[0] . ' s.d. ' . end($itemNumbers)
+                            : $itemNumbers[0]],
                     ],
-                    "Pendaftaran judul buku baru: {$catalog->title} (Barcode: {$collection->barcode_no}).",
+                    "Pendaftaran judul buku baru: {$catalog->title} ({$copyCount} eksemplar, Barcode: {$collection->barcode_no}).",
                     ['id' => $catalog->id, 'name' => $catalog->title, 'username' => $collection->barcode_no, 'role' => 'Katalog Buku'],
                     'Master Buku & Koleksi'
                 );
@@ -286,10 +294,12 @@ class BookManagementController extends Controller
 
             return response()->json([
                 'success' => true,
-                'message' => 'Data buku dan eksemplar berhasil disimpan.',
+                'message' => "Data buku dan {$copyCount} eksemplar berhasil disimpan.",
                 'data'    => [
-                    'catalog'    => $catalog->fresh('collections'),
-                    'collection' => $collection,
+                    'catalog'     => $catalog->fresh('collections'),
+                    'collection'  => $collection,
+                    'collections' => $createdCollections,
+                    'copies'      => $copyCount,
                 ],
             ], 201);
         } catch (Exception $e) {

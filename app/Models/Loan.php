@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Loan extends Model
 {
@@ -138,5 +139,33 @@ class Loan extends Model
     public function loanExtensions(): HasMany
     {
         return $this->hasMany(LoanExtension::class, 'loan_id');
+    }
+
+    public function renewalRequests(): HasMany
+    {
+        return $this->hasMany(LoanRenewalRequest::class, 'loan_id');
+    }
+
+    public function pendingRenewalRequest(): HasOne
+    {
+        return $this->hasOne(LoanRenewalRequest::class, 'loan_id')->where('status', LoanRenewalRequest::STATUS_PENDING);
+    }
+
+    public function latestRenewalRequest(): HasOne
+    {
+        return $this->hasOne(LoanRenewalRequest::class, 'loan_id')->latestOfMany();
+    }
+
+    protected static function booted(): void
+    {
+        // Pengajuan perpanjangan yang belum diputuskan tidak berarti lagi setelah buku kembali atau hilang
+        static::updated(function (Loan $loan) {
+            if ($loan->wasChanged('status') && ! in_array($loan->status, [self::STATUS_BORROWED, self::STATUS_OVERDUE], true)) {
+                $loan->renewalRequests()->pending()->update([
+                    'status'     => LoanRenewalRequest::STATUS_CANCELLED,
+                    'decided_at' => now(),
+                ]);
+            }
+        });
     }
 }

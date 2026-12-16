@@ -266,6 +266,8 @@ class AdminActivityLogger
             'loan_borrowed'            => "{$who} memproses peminjaman {$getVal('loan_count', 1)} buku untuk anggota {$whom}.",
             'loan_returned'            => "{$who} memproses pengembalian {$getVal('returned_count', 1)} buku dari anggota {$whom}.",
             'loan_renewed'             => "{$who} memperpanjang peminjaman buku untuk anggota {$whom}.",
+            'loan_renewal_approved'    => "{$who} menyetujui pengajuan perpanjangan dari anggota {$whom} hingga {$getVal('due_date', '-')}.",
+            'loan_renewal_rejected'    => "{$who} menolak pengajuan perpanjangan dari anggota {$whom}. Alasan: {$getVal('reason', '-')}",
             'reservation_ready'        => "{$who} memverifikasi buku reservasi {$getVal('code', '')} siap diambil oleh {$whom}.",
             'reservation_unavailable'  => "{$who} menandai buku reservasi {$getVal('code', '')} tidak tersedia di rak.",
             'reservation_picked_up'    => "{$who} menyerahkan buku reservasi {$getVal('code', '')} kepada {$whom}.",

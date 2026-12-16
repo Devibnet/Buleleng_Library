@@ -28,7 +28,7 @@ class UpdateCollectionRequest extends FormRequest
 
         return [
             'barcode_no'            => ['sometimes', 'required', 'string', 'max:100', Rule::unique('collections', 'barcode_no')->ignore($collectionId)],
-            'item_number'           => ['nullable', 'string', 'max:100'],
+            'item_number'           => ['sometimes', 'required', 'string', 'max:100', Rule::unique('collections', 'item_number')->ignore($collectionId)],
             'rfid_no'               => ['nullable', 'string', 'max:100'],
             'exemplar_call_number'  => ['nullable', 'string', 'max:100'],
             'procurement_date'      => ['nullable', 'date'],
@@ -51,6 +51,22 @@ class UpdateCollectionRequest extends FormRequest
      * (contoh: eksemplar "dipinjam" padahal tidak ada yang meminjam). Menyimpan ulang status
      * yang sama tetap diperbolehkan agar form edit lain di eksemplar itu tidak terhalang.
      */
+    public function messages(): array
+    {
+        return [
+            'item_number.required' => 'No. Induk eksemplar wajib diisi.',
+            'item_number.unique'   => 'No. Induk ini sudah dipakai eksemplar lain.',
+            'item_number.max'      => 'No. Induk maksimal 100 karakter.',
+        ];
+    }
+
+    protected function prepareForValidation(): void
+    {
+        if (is_string($this->input('item_number'))) {
+            $this->merge(['item_number' => trim($this->input('item_number'))]);
+        }
+    }
+
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator) {

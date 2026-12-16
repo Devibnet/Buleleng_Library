@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\Catalog;
 use App\Models\Loan;
+use App\Models\LoanRenewalRequest;
 use App\Models\Member;
 use App\Services\CirculationService;
 use Exception;
@@ -141,14 +142,16 @@ class MemberSelfServiceController extends Controller
     {
         $member = $this->member($request);
 
-        $loans = Loan::with('collection.catalog')
+        $memberBlock = $member->circulationBlockReason();
+
+        $loans = Loan::with(['collection.catalog', 'latestRenewalRequest'])
             ->where('member_id', $member->id)
             ->whereIn('status', [...self::LOAN_ACTIVE, Loan::STATUS_RETURNED, Loan::STATUS_LOST])
             ->orderByRaw("FIELD(status, 'OVERDUE', 'BORROWED', 'LOST', 'RETURNED')")
             ->orderBy('due_date')
             ->limit(100)
             ->get()
-            ->map(fn ($loan) => $this->loanPayload($loan));
+            ->map(fn ($loan) => $this->loanPayload($loan, $memberBlock));
 
         $active = $loans->whereIn('status', self::LOAN_ACTIVE);
 
@@ -157,6 +160,7 @@ class MemberSelfServiceController extends Controller
             'message' => 'Daftar pinjaman berhasil diambil.',
             'data'    => [
                 'eligibility' => $this->eligibility($member),
+                'renewal_max_days' => $this->circulationService->renewalDays(),
                 'summary'     => [
                     'active'        => $active->count(),
                     'overdue'       => $active->where('state', 'overdue')->count(),
@@ -165,6 +169,42 @@ class MemberSelfServiceController extends Controller
                 ],
                 'loans'       => $loans->values(),
             ],
+        ]);
+    }
+
+    /**
+     * POST /api/v1/member/loans/{id}/renewal-request
+     * Body: { days } — jumlah hari yang diminta, 1 sampai lama pinjam di Pengaturan Website.
+     * Anggota mengajukan perpanjangan; jatuh tempo baru berlaku setelah petugas menyetujui.
+     */
+    public function requestRenewal(Request $request, int $id): JsonResponse
+    {
+        $member = $this->member($request);
+        $maxDays = $this->circulationService->renewalDays();
+        $validated = $request->validate([
+            'days' => "required|integer|min:1|max:{$maxDays}",
+        ], [
+            'days.required' => 'Pilih berapa hari perpanjangan yang Anda butuhkan.',
+            'days.integer'  => 'Lama perpanjangan harus berupa angka hari.',
+            'days.min'      => 'Lama perpanjangan minimal 1 hari.',
+            'days.max'      => "Lama perpanjangan maksimal {$maxDays} hari.",
+        ]);
+
+        try {
+            $this->circulationService->requestRenewal($member, $id, (int) $validated['days']);
+        } catch (Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+
+        $loan = Loan::with(['collection.catalog', 'latestRenewalRequest'])->findOrFail($id);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Pengajuan perpanjangan terkirim. Jatuh tempo berubah setelah petugas menyetujui.',
+            'data'    => $this->loanPayload($loan, $member->circulationBlockReason()),
         ]);
     }
 
@@ -277,9 +317,14 @@ class MemberSelfServiceController extends Controller
         ];
     }
 
-    private function loanPayload(Loan $loan): array
+    private function loanPayload(Loan $loan, ?string $memberBlock = null): array
     {
         $isActive = in_array($loan->status, self::LOAN_ACTIVE, true);
+        $renewal = $loan->latestRenewalRequest;
+        $renewalPending = $renewal?->status === LoanRenewalRequest::STATUS_PENDING;
+        $renewalBlock = $isActive && ! $renewalPending
+            ? ($memberBlock ?? $this->circulationService->renewalBlockReason($loan))
+            : null;
         $daysLeft = $isActive && $loan->due_date
             ? (int) now()->startOfDay()->diffInDays($loan->due_date->copy()->startOfDay(), false)
             : null;
@@ -306,6 +351,9 @@ class MemberSelfServiceController extends Controller
             'late_days'        => $isActive ? max(0, -($daysLeft ?? 0)) : (int) $loan->late_days,
             'fine'             => 0,
             'extension_count'  => (int) $loan->extension_count,
+            'renewal_request'  => $renewal?->payload(),
+            'can_request_renewal'  => $isActive && ! $renewalPending && $renewalBlock === null,
+            'renewal_block_reason' => $renewalBlock,
         ];
     }
 }

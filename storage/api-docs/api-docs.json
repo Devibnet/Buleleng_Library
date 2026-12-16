@@ -18,7 +18,7 @@
                     "Laporan Executif"
                 ],
                 "summary": "Laporan Sirkulasi & Kinerja Operator",
-                "description": "Menampilkan agregasi total transaksi peminjaman, pengembalian, overdue, denda, top buku, top anggota, dan kinerja staf operator.",
+                "description": "Menampilkan agregasi total transaksi peminjaman, pengembalian, overdue, top buku, top anggota, dan kinerja staf operator.",
                 "operationId": "getCirculationReport",
                 "parameters": [
                     {
@@ -617,8 +617,8 @@
                 "tags": [
                     "Sirkulasi"
                 ],
-                "summary": "Pengembalian & kalkulasi denda",
-                "description": "Petugas memproses pengembalian buku, otomatis menghitung hari keterlambatan dan nominal denda.",
+                "summary": "Pengembalian buku",
+                "description": "Petugas memproses pengembalian buku, otomatis menghitung hari keterlambatan.",
                 "operationId": "returnLoanBook",
                 "requestBody": {
                     "required": true,
@@ -1160,6 +1160,31 @@
                         "required": false,
                         "schema": {
                             "type": "string"
+                        }
+                    },
+                    {
+                        "name": "search",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "per_page",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "default": 15
+                        }
+                    },
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer"
                         }
                     }
                 ],
@@ -1819,7 +1844,7 @@
         },
         {
             "name": "Sirkulasi",
-            "description": "API Transaksi Sirkulasi (Peminjaman, Pengembalian, Reservasi, Perpanjangan & Denda)"
+            "description": "API Transaksi Sirkulasi (Peminjaman, Pengembalian, Reservasi, Perpanjangan)"
         },
         {
             "name": "Buku Tamu",

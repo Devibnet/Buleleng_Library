@@ -47,6 +47,34 @@ return [
                     base_path('app'),
                 ],
             ],
+            'scanOptions' => [
+                'exclude' => [
+                    base_path('app/OpenApi/SuperAdmin'),
+                ],
+            ],
+        ],
+        'superadmin' => [
+            'api' => [
+                'title' => 'ATLAS API - Dokumentasi Khusus Super Admin',
+            ],
+            'routes' => [
+                'api' => 'api/documentation/superadmin',
+                'docs' => 'docs/superadmin',
+                'oauth2_callback' => 'api/oauth2-callback/superadmin',
+            ],
+            'paths' => [
+                'use_absolute_path' => env('L5_SWAGGER_USE_ABSOLUTE_PATH', true),
+                'swagger_ui_assets_path' => env('L5_SWAGGER_UI_ASSETS_PATH', 'vendor/swagger-api/swagger-ui/dist/'),
+                'docs_json' => 'superadmin-api-docs.json',
+                'docs_yaml' => 'superadmin-api-docs.yaml',
+                'format_to_use_for_docs' => env('L5_FORMAT_TO_USE_FOR_DOCS', 'json'),
+                'annotations' => [
+                    base_path('app/OpenApi/SuperAdmin'),
+                ],
+            ],
+            'scanOptions' => [
+                'exclude' => [],
+            ],
         ],
     ],
     'defaults' => [

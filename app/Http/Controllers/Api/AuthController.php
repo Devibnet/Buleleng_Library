@@ -71,27 +71,9 @@ class AuthController extends Controller
             ], 403);
         }
 
-        // Cek validitas password
-        $passwordValid = false;
-
-        if (Hash::check($password, $member->password)) {
-            $passwordValid = true;
-        } elseif (! empty($member->date_of_birth)) {
-            // Alternatif password pendaftaran offline: Tanggal Lahir (DDMMYYYY atau DD-MM-YYYY)
-            $dobRaw = is_string($member->date_of_birth)
-                ? \Carbon\Carbon::parse($member->date_of_birth)
-                : $member->date_of_birth;
-
-            $dobFormatted = $dobRaw->format('dmY');       // contoh: 15052000
-            $dobFormattedAlt = $dobRaw->format('d-m-Y');  // contoh: 15-05-2000
-            $dobFormattedYmd = $dobRaw->format('Ymd');    // contoh: 20000515
-
-            if ($password === $dobFormatted || $password === $dobFormattedAlt || $password === $dobFormattedYmd) {
-                $passwordValid = true;
-            }
-        }
-
-        if (! $passwordValid) {
+        // Hanya password milik anggota sendiri yang diterima. Tanggal lahir tidak lagi berlaku sebagai
+        // password karena mudah diketahui orang lain; pendaftar loket membuat password lewat aktivasi email.
+        if (! Hash::check($password, $member->password)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Kata sandi salah. Silakan periksa kembali kata sandi yang Anda masukkan.',

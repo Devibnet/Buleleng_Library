@@ -19,8 +19,17 @@ class Member extends Authenticatable
     /** Status akun yang menunggu pemeriksaan KTP asli oleh petugas. */
     public const STATUS_PENDING = 'Menunggu Verifikasi';
 
-    /** Batas waktu (hari) pendaftar datang ke DAPD sebelum data pendaftaran dihapus otomatis. */
+    /** Nilai bawaan batas hari verifikasi tatap muka bila pengaturan website belum diisi. */
     public const COUNTER_VERIFICATION_DAYS = 14;
+
+    /**
+     * Batas hari pendaftar datang ke DAPD sebelum datanya dihapus otomatis. Diatur admin di
+     * Pengaturan Website dan dikutip di teks persetujuan data pribadi, jadi angkanya harus sama.
+     */
+    public static function counterVerificationDays(): int
+    {
+        return min(max((int) get_setting('pending_verification_days', self::COUNTER_VERIFICATION_DAYS), 1), 60);
+    }
 
     /**
      * Kartu yang dapat dipakai mendaftar dan jenis nomor yang tercetak padanya.

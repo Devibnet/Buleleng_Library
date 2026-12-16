@@ -2,9 +2,12 @@
 
 namespace App\Http\Requests;
 
+use App\Models\Collection;
 use App\Support\AuthorName;
+use App\Support\ItemNumberRange;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class StoreBookRequest extends FormRequest
 {
@@ -27,6 +30,9 @@ class StoreBookRequest extends FormRequest
     protected function prepareForValidation(): void
     {
         $this->merge(AuthorName::cleanFields($this->all()));
+        if (is_string($this->input('item_number'))) {
+            $this->merge(['item_number' => trim($this->input('item_number'))]);
+        }
     }
 
     public function rules(): array
@@ -69,7 +75,10 @@ class StoreBookRequest extends FormRequest
 
             // Metadata Collection (Physical Exemplar)
             'barcode_no'            => ['nullable', 'string', 'max:100', 'unique:collections,barcode_no'],
-            'item_number'           => ['nullable', 'string', 'max:100'],
+            // No. Induk diisi manual oleh petugas dan wajib unik; berbeda dengan ID Buku (barcode_no) yang dibuat sistem
+            // Lebih dari satu eksemplar: isi rentang, mis. 41.999-42.000/DAPD/2024 (dipecah & dicek unik di withValidator)
+            'item_number'           => ['required', 'string', 'max:100'],
+            'copies'                => ['nullable', 'integer', 'min:1', 'max:' . ItemNumberRange::MAX_COPIES],
             'rfid_no'               => ['nullable', 'string', 'max:100'],
             'exemplar_call_number'  => ['nullable', 'string', 'max:100'],
             'procurement_date'      => ['nullable', 'date'],
@@ -96,6 +105,11 @@ class StoreBookRequest extends FormRequest
     {
         return [
             'title.required'       => 'Judul Utama wajib diisi.',
+            'item_number.required' => 'No. Induk eksemplar wajib diisi.',
+            'copies.integer'       => 'Jumlah eksemplar wajib berupa angka.',
+            'copies.min'           => 'Jumlah eksemplar minimal 1.',
+            'copies.max'           => 'Jumlah eksemplar maksimal ' . ItemNumberRange::MAX_COPIES . ' per entri.',
+            'item_number.max'      => 'No. Induk maksimal 100 karakter.',
             'title.min'            => 'Judul Utama minimal harus terdiri dari 3 huruf.',
             'title.regex'          => 'Judul Utama wajib berupa huruf dan dilarang mengandung angka.',
             'subtitle.min'         => 'Anak Judul minimal harus terdiri dari 3 huruf.',
@@ -110,5 +124,37 @@ class StoreBookRequest extends FormRequest
             'isbn.regex'           => 'ISBN / ISSN wajib berupa angka.',
             'issn.regex'           => 'ISBN / ISSN wajib berupa angka.',
         ];
+    }
+
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function (Validator $validator) {
+            if ($validator->errors()->hasAny(['item_number', 'copies'])) {
+                return;
+            }
+
+            $numbers = $this->itemNumbers();
+            if (is_string($numbers)) {
+                $validator->errors()->add('item_number', $numbers);
+
+                return;
+            }
+
+            $taken = Collection::whereIn('item_number', $numbers)->orderBy('item_number')->pluck('item_number');
+            if ($taken->isNotEmpty()) {
+                $shown = $taken->take(3)->implode(', ') . ($taken->count() > 3 ? ', …' : '');
+                $validator->errors()->add('item_number', "No. Induk {$shown} sudah dipakai eksemplar lain.");
+            }
+        });
+    }
+
+    /**
+     * Daftar No. Induk per eksemplar hasil pecahan isian, atau pesan galat.
+     *
+     * @return array<int, string>|string
+     */
+    public function itemNumbers(): array|string
+    {
+        return ItemNumberRange::forCopies((string) $this->input('item_number'), (int) ($this->input('copies') ?: 1));
     }
 }

@@ -135,7 +135,7 @@ class MemberRegisterController extends Controller
         return [[
             'status'                   => Member::STATUS_PENDING,
             'identity_verified_via'    => null,
-            'verification_expires_at'  => now()->addDays(Member::COUNTER_VERIFICATION_DAYS),
+            'verification_expires_at'  => now()->addDays(Member::counterVerificationDays()),
             'verification_rejection_reason' => null,
         ], null];
     }

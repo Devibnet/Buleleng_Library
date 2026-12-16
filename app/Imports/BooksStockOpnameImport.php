@@ -5,6 +5,7 @@ namespace App\Imports;
 use App\Support\AuthorName;
 use App\Models\Catalog;
 use App\Models\Collection;
+use App\Support\ItemNumberRange;
 use Carbon\Carbon;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -583,16 +584,23 @@ class BooksStockOpnameImport
         $isbn = $this->text($data, 'isbn');
         $publisher = $this->cleanIsbd($this->text($data, 'publisher'));
         $publishYear = $this->year($this->text($data, 'publish_year'));
-        $itemNumber = $this->text($data, 'item_number');
 
-        // Baris tanpa barcode: cegah eksemplar ganda saat file yang sama diimpor ulang, memakai
-        // NO. INDUK pada judul yang sama (NO. INDUK DAPD tidak selalu unik antar judul).
-        if (! $barcode && $itemNumber) {
-            $existingCatalog = $this->findCatalog($title, $isbn, $publisher, $publishYear);
-            if ($existingCatalog && Collection::where('catalog_id', $existingCatalog->id)->where('item_number', $itemNumber)->exists()) {
+        $eksText = $this->text($data, 'copies');
+        $eks = $eksText !== null ? (int) ($this->number($eksText) ?? 1) : null;
+        [$itemNumbers, $itemWarning] = $this->itemNumbers($data, $eks);
+        if ($itemWarning) {
+            $warnings[] = $itemWarning;
+        }
+
+        // NO. INDUK wajib unik: baris yang nomornya sudah terdaftar dilewati (juga mencegah
+        // eksemplar ganda saat file yang sama diimpor ulang)
+        $takenNumbers = array_values(array_filter($itemNumbers));
+        if ($takenNumbers) {
+            $taken = Collection::whereIn('item_number', $takenNumbers)->limit(3)->pluck('item_number')->all();
+            if ($taken) {
                 return [
                     'skipped_duplicate' => true,
-                    'message'           => "{$label}: NO. INDUK {$itemNumber} sudah tercatat untuk judul ini, baris dilewati.",
+                    'message'           => "{$label}: NO. INDUK " . implode(', ', $taken) . ' sudah terdaftar, baris dilewati.',
                 ];
             }
         }
@@ -615,16 +623,13 @@ class BooksStockOpnameImport
         $availabilityPlace = preg_match('/\bdi\s+(.+)$/i', $availabilityText, $m) ? trim($m[1]) : null;
         $roomLocation = collect([$this->text($data, 'room_location_code'), $availabilityPlace])->filter()->implode(' • ') ?: null;
 
-        $copies = (int) ($this->number($this->text($data, 'copies')) ?? 1);
-        if ($copies > self::MAX_COPIES_PER_ROW) {
-            $warnings[] = "EKS {$copies} dibatasi menjadi " . self::MAX_COPIES_PER_ROW . ' eksemplar.';
-        }
-        $copies = min(max($copies, 1), self::MAX_COPIES_PER_ROW);
+        // Jumlah eksemplar mengikuti daftar NO. INDUK (rentang sudah dicocokkan dengan EKS di itemNumbers())
+        $copies = count($itemNumbers);
 
         $isQuarantine = $condition !== 'Baik';
 
         for ($i = 1; $i <= $copies; $i++) {
-            // Eksemplar ke-2 dst. memakai akhiran -2, -3, ... agar barcode & no. induk tetap unik
+            // ID Buku (barcode) eksemplar ke-2 dst. memakai akhiran -2, -3, ... agar tetap unik
             $copyBarcode = $barcode ? ($i === 1 ? $barcode : "{$barcode}-{$i}") : $this->generateBarcode();
             if ($i > 1 && Collection::where('barcode_no', $copyBarcode)->exists()) {
                 $copyBarcode = $this->generateBarcode();
@@ -632,7 +637,7 @@ class BooksStockOpnameImport
 
             Collection::create([
                 'catalog_id'            => $catalog->id,
-                'item_number'           => $itemNumber ? ($i === 1 ? $itemNumber : "{$itemNumber}-{$i}") : null,
+                'item_number'           => $itemNumbers[$i - 1],
                 'barcode_no'            => $copyBarcode,
                 'rfid_no'               => $i === 1 ? $this->text($data, 'rfid_no') : null,
                 'exemplar_call_number'  => $this->text($data, 'exemplar_call_number') ?? $this->text($data, 'call_number', 0) ?? $catalog->catalog_call_number,
@@ -870,6 +875,68 @@ class BooksStockOpnameImport
     private function raw(array $data, string $field, int $occurrence = 0): mixed
     {
         return $data[$field][$occurrence]['raw'] ?? null;
+    }
+
+    /**
+     * NO. INDUK untuk setiap eksemplar pada satu baris, sepanjang jumlah eksemplarnya (null = belum ada).
+     * Satu baris Excel = satu judul. Bila eksemplarnya lebih dari satu, NO. INDUK ditulis sebagai rentang,
+     * mis. "41.999-42.000/DAPD/2024" => 41.999/DAPD/2024 dan 42.000/DAPD/2024.
+     * `$eks`: isi kolom EKS (null bila kolomnya kosong / tidak ada).
+     *
+     * @return array{0: array<int, ?string>, 1: ?string} [daftar no induk, peringatan]
+     */
+    private function itemNumbers(array $data, ?int $eks): array
+    {
+        $eksCount = min(max($eks ?? 1, 1), self::MAX_COPIES_PER_ROW);
+        $eksWarning = $eks !== null && $eks > self::MAX_COPIES_PER_ROW
+            ? "EKS {$eks} dibatasi menjadi " . self::MAX_COPIES_PER_ROW . ' eksemplar.'
+            : null;
+
+        $value = $this->itemNumberText($data);
+        if ($value === null) {
+            return [array_fill(0, $eksCount, null), $eksWarning];
+        }
+
+        $range = ItemNumberRange::expand($value);
+
+        if ($range === null) {
+            // Satu nomor saja: eksemplar tambahan dibuat tanpa no induk agar diisi petugas
+            $list = array_merge([$value], array_fill(0, $eksCount - 1, null));
+
+            return [$list, $eksCount > 1
+                ? "NO. INDUK {$value} hanya satu nomor untuk EKS {$eksCount}; no induk eksemplar ke-2 dst. dikosongkan, isi manual di Daftar Koleksi."
+                : $eksWarning];
+        }
+
+        if (is_string($range)) {
+            return [array_merge([$value], array_fill(0, $eksCount - 1, null)), "NO. INDUK \"{$value}\" {$range}; disimpan apa adanya, periksa manual."];
+        }
+
+        if ($eks !== null && $eks !== count($range)) {
+            return [
+                array_merge([$value], array_fill(0, $eksCount - 1, null)),
+                "NO. INDUK {$value} berisi " . count($range) . " nomor, tetapi EKS {$eks}; disimpan apa adanya, periksa manual.",
+            ];
+        }
+
+        return [$range, null];
+    }
+
+    /**
+     * Isi kolom NO. INDUK sebagai teks. Sel angka dibaca Excel sebagai bilangan: 303.6 aslinya "303.600"
+     * (titik pemisah ribuan), sehingga pecahan dikembalikan ke tiga digit.
+     */
+    private function itemNumberText(array $data): ?string
+    {
+        $raw = $this->raw($data, 'item_number');
+        if (is_int($raw) || (is_float($raw) && floor($raw) === $raw)) {
+            return (string) (int) $raw;
+        }
+        if (is_float($raw)) {
+            return sprintf('%.3f', $raw);
+        }
+
+        return $this->text($data, 'item_number');
     }
 
     /**

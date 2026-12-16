@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Member;
 use App\Models\Setting;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Validation\ValidationException;
@@ -227,7 +228,7 @@ class SiteSettingService
                 'max_borrow_qty' => min(max((int) get_setting('max_borrow_qty', 3), 1), 20),
                 'max_renewals' => min(max((int) get_setting('max_renewals', 1), 0), 5),
                 'reservation_pickup_days' => min(max((int) get_setting('reservation_pickup_days', 3), 1), 14),
-                'pending_verification_days' => min(max((int) get_setting('pending_verification_days', 14), 1), 60),
+                'pending_verification_days' => Member::counterVerificationDays(),
                 'terms_and_conditions' => $this->readString('terms_and_conditions', $defaults['policy']['terms_and_conditions']),
             ],
             'content' => [

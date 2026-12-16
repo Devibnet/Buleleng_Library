@@ -24,6 +24,8 @@ use App\Http\Controllers\Api\V1\Admin\ReturnController;
 use App\Http\Controllers\Api\V1\MemberSelfServiceController;
 use App\Http\Controllers\Api\V1\ProfileController;
 use App\Http\Controllers\Api\V1\SiteSettingController;
+use App\Http\Controllers\Api\V1\Admin\ReportExportController;
+use App\Services\ReportExportService;
 use App\Http\Controllers\Auth\MemberRegisterController;
 use App\Http\Controllers\BookController;
 use App\Http\Controllers\ReservationController;
@@ -148,6 +150,7 @@ Route::prefix('v1')->group(function () {
         Route::post('/reservations', [MemberSelfServiceController::class, 'reserve']);
         Route::post('/reservations/{id}/cancel', [MemberSelfServiceController::class, 'cancel'])->whereNumber('id');
         Route::get('/loans', [MemberSelfServiceController::class, 'loans']);
+        Route::post('/loans/{id}/renewal-request', [MemberSelfServiceController::class, 'requestRenewal'])->whereNumber('id');
         Route::get('/favorites', [MemberSelfServiceController::class, 'favorites']);
         Route::post('/favorites/{catalogId}/toggle', [MemberSelfServiceController::class, 'toggleFavorite'])->whereNumber('catalogId');
     });
@@ -196,6 +199,8 @@ Route::prefix('v1')->group(function () {
             Route::get('/circulation/active-loans', [LoanListController::class, 'index']);
             Route::get('/circulation/active-loans/export', [LoanListController::class, 'export']);
             Route::post('/circulation/active-loans/sync', [LoanListController::class, 'sync']);
+            Route::post('/circulation/renewal-requests/{id}/approve', [LoanListController::class, 'approveRenewal'])->whereNumber('id');
+            Route::post('/circulation/renewal-requests/{id}/reject', [LoanListController::class, 'rejectRenewal'])->whereNumber('id');
 
             // Admin Profile Management (v1)
             Route::prefix('profile')->group(function () {
@@ -383,6 +388,13 @@ Route::prefix('v1')->group(function () {
         // Group 'onsite-readings': Rekap & Laporan Baca di Tempat
         Route::middleware(['auth:sanctum', 'admin.role:admin,super_admin'])->prefix('onsite-readings')->group(function () {
             Route::get('/reports', [OnsiteReadingController::class, 'reports']);
+        });
+
+        // Halaman Laporan & Statistik: pratinjau dan data lengkap per jenis laporan (PDF disusun di browser)
+        Route::middleware(['auth:sanctum', 'admin.role:super_admin,admin'])->prefix('report-exports')->group(function () {
+            Route::get('/options', [ReportExportController::class, 'options']);
+            Route::get('/{type}', [ReportExportController::class, 'preview'])->whereIn('type', ReportExportService::TYPES);
+            Route::get('/{type}/data', [ReportExportController::class, 'data'])->whereIn('type', ReportExportService::TYPES);
         });
 
         // Group 'reports': Modul Laporan Eksekutif (Report Engine)

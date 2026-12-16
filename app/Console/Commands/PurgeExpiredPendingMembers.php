@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Storage;
 
 /**
  * Hapus pendaftaran yang memilih verifikasi tatap muka tetapi tidak datang ke DAPD sebelum batas
- * waktunya (Member::COUNTER_VERIFICATION_DAYS hari). Prinsip minimisasi data UU PDP: data pendaftar
+ * waktunya (Member::counterVerificationDays() hari, dicatat di verification_expires_at saat mendaftar). Prinsip minimisasi data UU PDP: data pendaftar
  * yang tidak pernah diverifikasi tidak disimpan tanpa batas.
  */
 class PurgeExpiredPendingMembers extends Command

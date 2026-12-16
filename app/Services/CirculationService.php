@@ -7,6 +7,8 @@ use App\Mail\ReservationReadyForPickupMail;
 use App\Models\Catalog;
 use App\Models\Collection;
 use App\Models\Loan;
+use App\Models\LoanExtension;
+use App\Models\LoanRenewalRequest;
 use App\Models\Member;
 use Carbon\Carbon;
 use Exception;
@@ -478,15 +480,76 @@ class CirculationService
         });
     }
 
-    /**
-     * 2d. FUNGSI OPERATOR: Perpanjangan Masa Pinjam (processRenewal)
-     * - Cari transaksi status == 'BORROWED'
-     * - Validasi: belum lewat due_date, renewal_count < 2
-     * - Tambahkan due_date (+7 hari), increment renewal_count / extension_count
-     */
-    public function processRenewal(string $bookBarcode, int $extensionDays = 7): Loan
+    /** Lama satu kali perpanjangan, sama dengan lama pinjam di Pengaturan Website. */
+    public function renewalDays(): int
     {
-        $loan = DB::transaction(function () use ($bookBarcode, $extensionDays) {
+        return min(max((int) get_setting('loan_duration_days', 7), 1), 30);
+    }
+
+    /**
+     * Alasan pinjaman tidak bisa diperpanjang, atau null bila boleh.
+     * `$asOf`: tanggal yang dipakai untuk cek keterlambatan. Untuk pengajuan anggota dipakai tanggal
+     * pengajuannya, supaya anggota yang mengajukan tepat waktu tidak dirugikan bila petugas baru
+     * memutuskan setelah jatuh tempo.
+     */
+    public function renewalBlockReason(Loan $loan, ?Carbon $asOf = null): ?string
+    {
+        if (! in_array($loan->status, [Loan::STATUS_BORROWED, Loan::STATUS_OVERDUE], true)) {
+            return 'Pinjaman ini sudah tidak aktif.';
+        }
+
+        $maxRenewals = min(max((int) get_setting('max_renewals', 1), 0), 5);
+        if ($maxRenewals === 0) {
+            return 'Perpanjangan pinjaman sedang tidak dibuka.';
+        }
+        if ($loan->extension_count >= $maxRenewals) {
+            return "Batas maksimal perpanjangan adalah {$maxRenewals} kali.";
+        }
+
+        $checkDate = ($asOf ?? now())->copy()->startOfDay();
+        if ($loan->due_date && $checkDate->greaterThan($loan->due_date->copy()->startOfDay())) {
+            return 'Peminjaman yang sudah terlambat tidak dapat diperpanjang.';
+        }
+
+        return null;
+    }
+
+    /**
+     * Geser jatuh tempo pinjaman yang sudah dikunci (lockForUpdate) di dalam transaksi.
+     * Bila jatuh tempo lama sudah lewat (pengajuan disetujui terlambat), hitungan dimulai dari hari ini.
+     */
+    private function applyRenewal(Loan $loan, int $extensionDays, ?int $adminId): Loan
+    {
+        $today = now()->startOfDay();
+        $previousDue = $loan->due_date ? $loan->due_date->copy()->startOfDay() : $today;
+        $newDueDate = ($previousDue->lessThan($today) ? $today : $previousDue)->copy()->addDays($extensionDays);
+
+        $loan->update([
+            'due_date'        => $newDueDate->toDateString(),
+            'extension_count' => $loan->extension_count + 1,
+            'status'          => Loan::STATUS_BORROWED,
+        ]);
+
+        if ($adminId) {
+            LoanExtension::create([
+                'loan_id'              => $loan->id,
+                'previous_due_date'    => $previousDue->toDateString(),
+                'new_due_date'         => $newDueDate->toDateString(),
+                'extension_date'       => $today->toDateString(),
+                'processed_by_user_id' => $adminId,
+            ]);
+        }
+
+        return $loan;
+    }
+
+    /**
+     * 2d. FUNGSI OPERATOR: Perpanjangan Masa Pinjam di loket (processRenewal)
+     * Pengajuan anggota yang masih menunggu untuk pinjaman ini ikut dianggap disetujui.
+     */
+    public function processRenewal(string $bookBarcode, int $extensionDays = 7, ?int $adminId = null): Loan
+    {
+        $loan = DB::transaction(function () use ($bookBarcode, $extensionDays, $adminId) {
             $collection = Collection::where('barcode_no', $bookBarcode)->first();
 
             if (! $collection) {
@@ -494,7 +557,7 @@ class CirculationService
             }
 
             $loan = Loan::where('collection_id', $collection->id)
-                ->where('status', Loan::STATUS_BORROWED)
+                ->whereIn('status', [Loan::STATUS_BORROWED, Loan::STATUS_OVERDUE])
                 ->lockForUpdate()
                 ->first();
 
@@ -502,25 +565,17 @@ class CirculationService
                 throw new Exception("Transaksi peminjaman aktif tidak ditemukan untuk buku dengan barcode '{$bookBarcode}'.");
             }
 
-            // Validasi 1: Belum lewat due_date
-            $today = now()->startOfDay();
-            $dueDate = $loan->due_date ? $loan->due_date->startOfDay() : $today;
-
-            if ($today->greaterThan($dueDate)) {
-                throw new Exception("Peminjaman yang sudah terlambat tidak dapat diperpanjang.");
+            if ($reason = $this->renewalBlockReason($loan)) {
+                throw new Exception($reason);
             }
 
-            $maxRenewals = min(max((int) get_setting('max_renewals', 1), 0), 5);
-            if ($loan->extension_count >= $maxRenewals) {
-                throw new Exception("Batas maksimal perpanjangan adalah {$maxRenewals} kali.");
-            }
+            $this->applyRenewal($loan, $extensionDays, $adminId);
 
-            // Tambahkan due_date (+7 hari), increment extension_count
-            $newDueDate = $dueDate->copy()->addDays($extensionDays)->toDateString();
-
-            $loan->update([
-                'due_date'        => $newDueDate,
-                'extension_count' => $loan->extension_count + 1,
+            $loan->renewalRequests()->pending()->update([
+                'status'              => LoanRenewalRequest::STATUS_APPROVED,
+                'new_due_date'        => $loan->due_date->toDateString(),
+                'decided_by_admin_id' => $adminId,
+                'decided_at'          => now(),
             ]);
 
             return $loan;
@@ -529,6 +584,105 @@ class CirculationService
         $this->sendLoanDueDateEmail($loan, LoanDueDateNotificationMail::TYPE_RENEWAL);
 
         return $loan;
+    }
+
+    /**
+     * 2e. FUNGSI MEMBER: Ajukan perpanjangan dari halaman Pinjaman Saya.
+     * `$days`: jumlah hari yang diminta anggota, 1 sampai renewalDays().
+     * Jatuh tempo belum berubah sampai petugas menyetujui di Daftar Peminjaman.
+     */
+    public function requestRenewal(Member $member, int $loanId, int $days): LoanRenewalRequest
+    {
+        $maxDays = $this->renewalDays();
+        if ($days < 1 || $days > $maxDays) {
+            throw new Exception("Lama perpanjangan harus antara 1 sampai {$maxDays} hari.");
+        }
+
+        return DB::transaction(function () use ($member, $loanId, $days) {
+            $loan = Loan::where('id', $loanId)
+                ->where('member_id', $member->id)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $loan) {
+                throw new Exception('Pinjaman tidak ditemukan di akun Anda.');
+            }
+
+            if ($loan->renewalRequests()->pending()->exists()) {
+                throw new Exception('Pengajuan perpanjangan buku ini sedang menunggu persetujuan petugas.');
+            }
+
+            if ($reason = $member->circulationBlockReason() ?? $this->renewalBlockReason($loan)) {
+                throw new Exception($reason);
+            }
+
+            return LoanRenewalRequest::create([
+                'loan_id'             => $loan->id,
+                'member_id'           => $member->id,
+                'status'              => LoanRenewalRequest::STATUS_PENDING,
+                'due_date_at_request' => $loan->due_date?->toDateString() ?? now()->toDateString(),
+                'requested_days'      => $days,
+            ]);
+        });
+    }
+
+    /** 2f. FUNGSI OPERATOR: Setujui pengajuan perpanjangan anggota. */
+    public function approveRenewalRequest(int $requestId, int $adminId): LoanRenewalRequest
+    {
+        $request = DB::transaction(function () use ($requestId, $adminId) {
+            $request = $this->lockPendingRenewalRequest($requestId);
+            $loan = Loan::where('id', $request->loan_id)->lockForUpdate()->firstOrFail();
+
+            if ($reason = $this->renewalBlockReason($loan, $request->created_at)) {
+                throw new Exception($reason);
+            }
+
+            $this->applyRenewal($loan, $request->requested_days ?: $this->renewalDays(), $adminId);
+
+            $request->update([
+                'status'              => LoanRenewalRequest::STATUS_APPROVED,
+                'new_due_date'        => $loan->due_date->toDateString(),
+                'decided_by_admin_id' => $adminId,
+                'decided_at'          => now(),
+            ]);
+
+            return $request->setRelation('loan', $loan);
+        });
+
+        $this->sendLoanDueDateEmail($request->loan, LoanDueDateNotificationMail::TYPE_RENEWAL);
+
+        return $request;
+    }
+
+    /** 2g. FUNGSI OPERATOR: Tolak pengajuan perpanjangan; alasannya tampil di Pinjaman Saya. */
+    public function rejectRenewalRequest(int $requestId, int $adminId, string $reason): LoanRenewalRequest
+    {
+        return DB::transaction(function () use ($requestId, $adminId, $reason) {
+            $request = $this->lockPendingRenewalRequest($requestId);
+
+            $request->update([
+                'status'              => LoanRenewalRequest::STATUS_REJECTED,
+                'decided_by_admin_id' => $adminId,
+                'decided_at'          => now(),
+                'rejection_reason'    => $reason,
+            ]);
+
+            return $request->load('loan');
+        });
+    }
+
+    private function lockPendingRenewalRequest(int $requestId): LoanRenewalRequest
+    {
+        $request = LoanRenewalRequest::where('id', $requestId)->lockForUpdate()->first();
+
+        if (! $request) {
+            throw new Exception('Pengajuan perpanjangan tidak ditemukan.');
+        }
+        if ($request->status !== LoanRenewalRequest::STATUS_PENDING) {
+            throw new Exception('Pengajuan ini sudah diputuskan atau dibatalkan.');
+        }
+
+        return $request;
     }
 
     /**

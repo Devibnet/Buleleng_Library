@@ -3,7 +3,12 @@
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Admin;
 use App\Models\Loan;
+use App\Models\LoanRenewalRequest;
+use App\Services\AdminActivityLogger;
+use App\Services\CirculationService;
+use Exception;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -13,6 +18,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  * Modul Daftar Peminjaman:
  * - view=active (bawaan): pinjaman yang sedang berjalan (BORROWED / OVERDUE) beserta batas waktunya.
  * - view=history: riwayat pinjaman yang sudah selesai (RETURNED) beserta tanggal kembali dan keterlambatannya.
+ * - Pengajuan perpanjangan dari anggota (tab=renewal) disetujui atau ditolak di sini.
  */
 class LoanListController extends Controller
 {
@@ -33,7 +39,7 @@ class LoanListController extends Controller
      * GET /api/v1/admin/circulation/active-loans
      * Query: view (active|history), tab, search, job_category, date, date_field (loan_date|due_date|return_date),
      *        sort, per_page, page
-     *        tab untuk view=active: all|overdue|due_today|on_time; untuk view=history: all|late|on_time
+     *        tab untuk view=active: all|overdue|due_today|on_time|renewal; untuk view=history: all|late|on_time
      */
     public function index(Request $request): JsonResponse
     {
@@ -142,6 +148,92 @@ class LoanListController extends Controller
         ]);
     }
 
+    /**
+     * POST /api/v1/admin/circulation/renewal-requests/{id}/approve
+     * Jatuh tempo digeser sepanjang lama pinjam di Pengaturan Website, lalu anggota dikirimi email.
+     */
+    public function approveRenewal(Request $request, int $id, CirculationService $circulation, AdminActivityLogger $logger): JsonResponse
+    {
+        /** @var Admin $admin */
+        $admin = $request->user();
+
+        try {
+            $renewal = $circulation->approveRenewalRequest($id, $admin->id);
+        } catch (Exception $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+        }
+
+        $loan = $renewal->loan->load(['member', 'collection.catalog']);
+        $dueLabel = $loan->due_date->format('d/m/Y');
+
+        $logger->log(
+            $request,
+            $admin,
+            'loan_renewal_approved',
+            $loan->member,
+            [
+                'barcode_no' => ['from' => null, 'to' => $loan->collection?->barcode_no],
+                'due_date'   => ['from' => $renewal->due_date_at_request?->format('d/m/Y'), 'to' => $dueLabel],
+            ],
+            "Menyetujui pengajuan perpanjangan '{$loan->collection?->catalog?->title}' untuk anggota {$loan->member?->name} hingga {$dueLabel}.",
+            null,
+            'Layanan Sirkulasi'
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => "Perpanjangan disetujui. Jatuh tempo baru {$dueLabel}.",
+            'data'    => $renewal->payload(),
+        ]);
+    }
+
+    /**
+     * POST /api/v1/admin/circulation/renewal-requests/{id}/reject
+     * Body: { reason } — alasan ditampilkan ke anggota di Pinjaman Saya.
+     */
+    public function rejectRenewal(Request $request, int $id, CirculationService $circulation, AdminActivityLogger $logger): JsonResponse
+    {
+        $validated = $request->validate([
+            'reason' => 'required|string|min:5|max:300',
+        ], [
+            'reason.required' => 'Tulis alasan penolakan agar anggota tahu apa yang harus dilakukan.',
+            'reason.min'      => 'Alasan penolakan minimal 5 karakter.',
+            'reason.max'      => 'Alasan penolakan maksimal 300 karakter.',
+        ]);
+
+        /** @var Admin $admin */
+        $admin = $request->user();
+        $reason = trim($validated['reason']);
+
+        try {
+            $renewal = $circulation->rejectRenewalRequest($id, $admin->id, $reason);
+        } catch (Exception $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+        }
+
+        $loan = $renewal->loan->load(['member', 'collection.catalog']);
+
+        $logger->log(
+            $request,
+            $admin,
+            'loan_renewal_rejected',
+            $loan->member,
+            [
+                'barcode_no' => ['from' => null, 'to' => $loan->collection?->barcode_no],
+                'reason'     => ['from' => null, 'to' => $reason],
+            ],
+            "Menolak pengajuan perpanjangan '{$loan->collection?->catalog?->title}' dari anggota {$loan->member?->name}. Alasan: {$reason}",
+            null,
+            'Layanan Sirkulasi'
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Pengajuan perpanjangan ditolak.',
+            'data'    => $renewal->payload(),
+        ]);
+    }
+
     private function isHistory(Request $request): bool
     {
         return $request->query('view') === 'history';
@@ -173,7 +265,7 @@ class LoanListController extends Controller
 
         $query = $history
             ? $this->historyQuery()->with(['member', 'collection.catalog', 'returnedByAdmin'])
-            : $this->activeQuery()->with(['member', 'collection.catalog']);
+            : $this->activeQuery()->with(['member', 'collection.catalog', 'pendingRenewalRequest']);
 
         if ($history) {
             match ($request->query('tab', 'all')) {
@@ -186,6 +278,7 @@ class LoanListController extends Controller
                 'overdue'   => $query->where('due_date', '<', $today),
                 'due_today' => $query->whereDate('due_date', $today),
                 'on_time'   => $query->where('due_date', '>', $today),
+                'renewal'   => $query->whereHas('pendingRenewalRequest'),
                 default     => null,
             };
         }
@@ -243,6 +336,7 @@ class LoanListController extends Controller
             'overdue'    => $overdue,
             // Pinjaman aktif yang dipinjam hari ini (yang sudah kembali tidak dihitung)
             'new_today'  => $this->activeQuery()->whereDate('loan_date', $today)->count(),
+            'renewal_pending' => $this->activeQuery()->whereHas('pendingRenewalRequest')->count(),
             // Jumlah riwayat, untuk tombol tampilan "Riwayat selesai"
             'history_total' => $this->historyQuery()->count(),
         ];
@@ -309,6 +403,7 @@ class LoanListController extends Controller
             'due_date'        => $loan->due_date?->toDateString(),
             'return_date'     => $loan->return_date?->toDateString(),
             'extension_count' => (int) $loan->extension_count,
+            'renewal_request' => $loan->relationLoaded('pendingRenewalRequest') ? $loan->pendingRenewalRequest?->payload() : null,
             'days_left'       => $returned ? null : $daysLeft,
             'late_days'       => $lateDays,
             'returned_by'     => $returned ? $loan->returnedByAdmin?->name : null,

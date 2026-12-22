@@ -88,7 +88,8 @@ class StoreBookRequest extends FormRequest
             'price'                 => ['nullable', 'numeric', 'min:0'],
             'library_location_code' => ['nullable', 'string', 'max:100'],
             'room_location_code'    => ['nullable', 'string', 'max:100'],
-            'access_type'           => ['nullable', 'string', 'max:100'],
+            // Form hanya mengirim dua pilihan baku; nilai lama hasil impor (mis. "Hanya Baca di Tempat") tetap terbaca
+            'access_type'           => ['nullable', 'string', Rule::in(\App\Models\Collection::ACCESS_OPTIONS)],
             'category'              => ['nullable', 'string', 'max:100'],
             // Eksemplar baru belum punya transaksi, jadi tidak boleh langsung berstatus dipinjam atau direservasi
             'availability_status'   => ['nullable', 'string', Rule::in(['AVAILABLE', 'MAINTENANCE', 'LOST', 'QUARANTINED', 'MISSING'])],
@@ -105,6 +106,7 @@ class StoreBookRequest extends FormRequest
     {
         return [
             'title.required'       => 'Judul Utama wajib diisi.',
+            'access_type.in'       => 'Pilih akses pinjam eksemplar: Dapat Dipinjam atau Tidak Dapat Dipinjam.',
             'item_number.required' => 'No. Induk eksemplar wajib diisi.',
             'copies.integer'       => 'Jumlah eksemplar wajib berupa angka.',
             'copies.min'           => 'Jumlah eksemplar minimal 1.',

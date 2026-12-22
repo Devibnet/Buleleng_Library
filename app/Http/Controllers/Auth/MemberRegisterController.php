@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Auth;
 
+use App\Services\EmailVerificationService;
 use App\Services\TurnstileVerifier;
 use App\Services\WebpImageStorage;
 use App\Http\Controllers\Controller;
@@ -16,8 +17,10 @@ use Illuminate\View\View;
 
 class MemberRegisterController extends Controller
 {
-    public function __construct(private readonly TurnstileVerifier $turnstile)
-    {
+    public function __construct(
+        private readonly TurnstileVerifier $turnstile,
+        private readonly EmailVerificationService $emailVerification,
+    ) {
     }
     /** Versi teks Pernyataan Persetujuan Pemrosesan Data Pribadi (harus sama dengan frontend). */
     public const DATA_CONSENT_VERSION = '2026-11-12-1';
@@ -445,6 +448,20 @@ class MemberRegisterController extends Controller
         }
 
         $validated = $validator->validated();
+
+        // Akun email baru wajib lolos verifikasi email lebih dulu (tahap 1 wizard).
+        // Akun yang sudah ada (mis. dari Google) emailnya sudah terbukti, jadi tidak perlu.
+        $emailToken = $request->input('email_verification_token');
+        if (! $existingMember && ! $this->emailVerification->isVerified($validated['email'], $emailToken)) {
+            $message = 'Email belum diverifikasi atau masa verifikasinya sudah habis. Verifikasi ulang email Anda.';
+
+            return response()->json([
+                'success' => false,
+                'message' => $message,
+                'errors'  => ['email_verification_token' => [$message]],
+            ], 422);
+        }
+
         $identityOcr = $this->sanitizeIdentityOcr($validated);
         $mode = $validated['verification_mode'] ?? null;
 
@@ -524,6 +541,7 @@ class MemberRegisterController extends Controller
                 'data_consent_version' => self::DATA_CONSENT_VERSION,
                 ...$verification,
             ]);
+            $this->emailVerification->consume($emailToken);
         }
 
         // Buat token autentikasi Sanctum

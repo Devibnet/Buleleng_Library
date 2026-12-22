@@ -8,7 +8,12 @@ use App\Http\Resources\MemberResource;
 use App\Mail\MemberActivationMail;
 use App\Models\LockedIdentityNumber;
 use App\Models\Member;
+use App\Exceptions\BackgroundTaskRejected;
+use App\Jobs\ApproveMemberVerificationJob;
+use App\Jobs\RejectMemberVerificationJob;
 use App\Services\AdminActivityLogger;
+use App\Services\BackgroundTaskDispatcher;
+use App\Services\MemberVerificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -885,131 +890,30 @@ class MemberManagementController extends Controller
     }
 
     /**
-     * Verifikasi tatap muka: petugas sudah memeriksa KTP asli pendaftar, lalu menyetujui.
+     * Verifikasi tatap muka: petugas sudah memeriksa kartu asli pendaftar, lalu menyetujui.
      *
-     * Petugas boleh mengoreksi NIK (mis. pendaftar salah ketik) lewat field `nik`. NIK yang sudah
-     * dipakai anggota lain ditolak. Untuk pendaftaran lama yang masih menyimpan foto, foto ikut dihapus.
+     * Nomor kartu yang diketik petugas dicek langsung (format, terkunci, dipakai anggota lain) agar kesalahan
+     * segera tampil. Bila lolos, penyimpanan dikerjakan queue worker (ApproveMemberVerificationJob) yang
+     * mengulang pemeriksaan yang sama sebelum menyimpan. Jawaban 202 berisi ID task untuk dipantau.
      */
-    public function approveKtp(Request $request, int|string $id): JsonResponse
+    public function approveKtp(Request $request, int|string $id, MemberVerificationService $verification, BackgroundTaskDispatcher $tasks): JsonResponse
     {
         $member = Member::findOrFail($id);
+        $typedNumber = $request->filled('nik') ? (string) $request->input('nik') : null;
 
-        if ($member->status !== Member::STATUS_PENDING) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Pendaftaran ini tidak sedang menunggu verifikasi.',
-            ], 422);
+        try {
+            $verification->checkApproval($member, $typedNumber);
+        } catch (BackgroundTaskRejected $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
         }
 
-        // Nomor identitas mengikuti kartu pendaftar: NIK (KTP/KIA), NIM (KTM), atau NISN (Kartu Pelajar)
-        $kind = Member::identityNumberKind($member->identity_document_type);
-        $label = Member::IDENTITY_NUMBER_RULES[$kind]['label'];
-
-        // Petugas tidak melihat nomor yang didaftarkan. Ia mengetik nomor dari kartu asli; bila berbeda dengan
-        // data pendaftaran, nomor ketikan petugas yang dipakai (koreksi).
-        if (! $request->filled('nik')) {
-            return response()->json([
-                'success' => false,
-                'message' => "Ketik {$label} sesuai kartu asli pemohon untuk memverifikasi.",
-            ], 422);
-        }
-
-        $correctedNik = null;
-        if ($request->filled('nik')) {
-            $nik = Member::normalizeIdentityNumber($kind, $request->input('nik'));
-            if ($error = Member::identityNumberError($kind, $nik)) {
-                return response()->json([
-                    'success' => false,
-                    'message' => $error,
-                ], 422);
-            }
-
-            if (LockedIdentityNumber::isLocked($kind, $nik)) {
-                return response()->json([
-                    'success' => false,
-                    'message' => LockedIdentityNumber::lockedMessageForStaff($kind),
-                ], 422);
-            }
-
-            if (! $member->identityNumberMatches($nik)) {
-                // Akun lain yang juga masih menunggu verifikasi tidak dihitung (nomornya belum terbukti)
-                $owner = Member::notPendingCounter()->withIdentityNumber($kind, $nik)->where('id', '!=', $member->id)->first();
-                if ($owner) {
-                    return response()->json([
-                        'success' => false,
-                        'message' => "{$label} " . Member::maskIdentityNumber($nik) . " sudah dipakai anggota lain: {$owner->name} ({$owner->member_no}). Periksa kembali kartu asli pendaftar.",
-                    ], 422);
-                }
-                $correctedNik = $nik;
-            }
-        } elseif ($member->nik) {
-            // Tanpa koreksi: nomor yang sudah ada juga harus tidak bentrok dengan anggota aktif lain
-            $owner = Member::notPendingCounter()->withIdentityNumber($kind, $member->nik)->where('id', '!=', $member->id)->first();
-            if ($owner) {
-                return response()->json([
-                    'success' => false,
-                    'message' => "{$label} pendaftar sudah dipakai anggota lain: {$owner->name} ({$owner->member_no}). Koreksi {$label} sesuai kartu asli, atau tolak pendaftaran ini.",
-                ], 422);
-            }
-        }
-
-        // Pendaftaran lama: hapus fisik foto KTP dari storage demi perlindungan privasi UU PDP
-        if (!empty($member->ktp_photo_path)) {
-            $this->purgeKtpPhoto($member->ktp_photo_path);
-        }
-
-        $adminId = auth()->id();
-        $before = $member->nik;
-
-        $member->update([
-            'nik'                           => $correctedNik ?? $member->nik,
-            'status'                        => 'Aktif Bebas Pustaka',
-            'ktp_photo_path'                => null,
-            'identity_ocr_result'           => null,
-            'ktp_verified_at'               => now(),
-            'ktp_verified_by'               => $adminId,
-            'identity_verified_via'         => Member::VERIFIED_COUNTER,
-            'verification_expires_at'       => null,
-            'verification_rejection_reason' => null,
-            'valid_until'                   => $member->valid_until ?: now()->addYears(5),
-            'max_loans'                     => 3,
-        ]);
-
-        if ($correctedNik) {
-            Log::info("Petugas mengoreksi {$label} anggota saat verifikasi tatap muka", [
-                'admin_id'  => $adminId,
-                'member_id' => $member->id,
-                'nik_lama'  => $this->maskNik($before),
-                'nik_baru'  => $this->maskNik($correctedNik),
-            ]);
-        }
-
-        $admin = $request->user();
-        if ($admin instanceof \App\Models\Admin) {
-            $this->activityLogger->log(
-                $request,
-                $admin,
-                'member_approved',
-                $member,
-                ['status' => ['from' => Member::STATUS_PENDING, 'to' => 'Aktif Bebas Pustaka']],
-                "Verifikasi tatap muka disetujui untuk anggota {$member->name} ({$member->member_no}).",
-                null,
-                'Keanggotaan'
-            );
-        }
-
-        return response()->json([
-            'success' => true,
-            'message' => $correctedNik
-                ? "Keanggotaan diverifikasi tatap muka. {$label} telah dikoreksi sesuai kartu asli."
-                : 'Keanggotaan berhasil diverifikasi tatap muka dan akun kini aktif.',
-            'data'    => new MemberResource($member->fresh()),
-        ]);
-    }
-
-    private function maskNik(?string $nik): ?string
-    {
-        return Member::maskIdentityNumber($nik);
+        return $tasks->accept(
+            $request,
+            'member_approve',
+            "Verifikasi pendaftar {$member->name}",
+            "Persetujuan {$member->name} diterima dan sedang diproses.",
+            fn (string $taskId, int $adminId, array $context) => new ApproveMemberVerificationJob($taskId, $adminId, $context, $member->id, $typedNumber),
+        );
     }
 
     /**
@@ -1035,13 +939,12 @@ class MemberManagementController extends Controller
     /**
      * Tolak pendaftaran yang menunggu verifikasi tatap muka (kartu identitas tidak sesuai / tidak sah).
      *
-     * Akun pendaftar LANGSUNG DIHAPUS beserta pas foto dan token login-nya, agar tidak menumpuk akun
-     * yang tidak terpakai. Pemohon dapat mendaftar ulang dengan data yang benar. Alasan penolakan
-     * dicatat di log aplikasi (bukan di data anggota, karena datanya sudah dihapus).
+     * Akun pendaftar dihapus beserta pas foto dan token login-nya (kecuali sudah punya riwayat pinjam).
+     * Penghapusan dikerjakan queue worker (RejectMemberVerificationJob); jawaban 202 berisi ID task.
      */
-    public function rejectKtp(Request $request, int|string $id): JsonResponse
+    public function rejectKtp(Request $request, int|string $id, MemberVerificationService $verification, BackgroundTaskDispatcher $tasks): JsonResponse
     {
-        $request->validate([
+        $validated = $request->validate([
             'reason' => ['required', 'string', 'max:500'],
         ], [
             'reason.required' => 'Alasan penolakan pendaftaran wajib diisi.',
@@ -1050,85 +953,18 @@ class MemberManagementController extends Controller
 
         $member = Member::findOrFail($id);
 
-        if ($member->status !== Member::STATUS_PENDING) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Pendaftaran ini tidak sedang menunggu verifikasi.',
-            ], 422);
+        try {
+            $verification->assertPending($member);
+        } catch (BackgroundTaskRejected $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
         }
 
-        $adminId = auth()->id();
-        $name = $member->name;
-        $memberNo = $member->member_no;
-
-        // Pengaman: akun yang sudah punya riwayat peminjaman tidak dihapus (riwayat sirkulasi ikut terhapus
-        // bila akunnya dihapus). Akun seperti ini hanya ditandai Ditolak.
-        if ($member->loans()->exists()) {
-            if (! empty($member->ktp_photo_path)) {
-                $this->purgeKtpPhoto($member->ktp_photo_path);
-            }
-            $member->update([
-                'status'                        => 'Ditolak',
-                'ktp_photo_path'                => null,
-                'identity_ocr_result'           => null,
-                'identity_verified_via'         => null,
-                'verification_expires_at'       => null,
-                'verification_rejection_reason' => $request->reason,
-                'ktp_verified_at'               => now(),
-                'ktp_verified_by'               => $adminId,
-            ]);
-
-            return response()->json([
-                'success' => true,
-                'deleted' => false,
-                'message' => "Pendaftaran {$name} ditolak. Akun tidak dihapus karena memiliki riwayat peminjaman.",
-                'data'    => new MemberResource($member->fresh()),
-            ]);
-        }
-
-        DB::transaction(fn () => $member->deleteRegistration());
-
-        Log::info('Pendaftaran anggota ditolak petugas dan akun dihapus', [
-            'admin_id'      => $adminId,
-            'member_id'     => $member->id,
-            'member_no'     => $memberNo,
-            'document_type' => $member->identity_document_type,
-            'reason'        => $request->reason,
-        ]);
-
-        $admin = $request->user();
-        if ($admin instanceof \App\Models\Admin) {
-            $this->activityLogger->log(
-                $request,
-                $admin,
-                'member_rejected',
-                $member,
-                ['status' => ['from' => Member::STATUS_PENDING, 'to' => 'Ditolak'], 'reason' => ['from' => null, 'to' => $request->reason]],
-                "Verifikasi ditolak untuk pendaftar {$name}. Alasan: {$request->reason}",
-                ['id' => $member->id, 'name' => $name, 'username' => $memberNo, 'role' => 'Anggota'],
-                'Keanggotaan'
-            );
-        }
-
-        return response()->json([
-            'success' => true,
-            'deleted' => true,
-            'message' => "Pendaftaran {$name} ({$memberNo}) ditolak dan akunnya telah dihapus.",
-        ]);
-    }
-
-    /**
-     * Helper untuk menghapus file foto KTP dari storage disk public
-     */
-    private function purgeKtpPhoto(?string $path): void
-    {
-        if (empty($path)) {
-            return;
-        }
-
-        $relativePath = preg_replace('#^/?storage/#', '', $path);
-        if (Storage::disk('public')->exists($relativePath)) {
-            Storage::disk('public')->delete($relativePath);
-        }
+        return $tasks->accept(
+            $request,
+            'member_reject',
+            "Penolakan pendaftar {$member->name}",
+            "Penolakan {$member->name} diterima dan sedang diproses.",
+            fn (string $taskId, int $adminId, array $context) => new RejectMemberVerificationJob($taskId, $adminId, $context, $member->id, $validated['reason']),
+        );
     }
 }

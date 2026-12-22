@@ -24,6 +24,7 @@ class CollectionResource extends JsonResource
             'library_location_code' => $this->library_location_code,
             'room_location_code'    => $this->room_location_code,
             'access_type'           => $this->access_type,
+            'is_borrowable'         => \App\Models\Collection::isBorrowableAccess($this->access_type),
             'category'              => $this->category,
             'availability_status'   => $this->availability_status,
             'physical_condition'    => $this->physical_condition ?? 'Baik',

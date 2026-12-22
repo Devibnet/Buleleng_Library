@@ -72,6 +72,52 @@ class Collection extends Model
     }
 
     /**
+     * Akses eksemplar (kolom `access_type`, dari kolom AKSES impor stock opname).
+     * Isinya teks bebas dengan ejaan beragam ("Dapat Dipinjam", "Dapat Dipinjem", "Tidak Dapat dipinjam",
+     * "Hanya Baca di Tempat"), jadi dibaca berdasarkan kata kuncinya. Kosong dianggap dapat dipinjam,
+     * sama dengan nilai bawaan saat entri katalog.
+     */
+    public const ACCESS_NOT_BORROWABLE_KEYWORDS = ['tidak', 'hanya baca'];
+
+    /** Dua pilihan baku yang dipakai form Entri Katalog dan Edit Eksemplar. */
+    public const ACCESS_BORROWABLE = 'Dapat Dipinjam';
+
+    public const ACCESS_NOT_BORROWABLE = 'Tidak Dapat Dipinjam';
+
+    public const ACCESS_OPTIONS = [self::ACCESS_BORROWABLE, self::ACCESS_NOT_BORROWABLE];
+
+    public static function isBorrowableAccess(?string $accessType): bool
+    {
+        $value = strtolower(trim((string) $accessType));
+
+        foreach (self::ACCESS_NOT_BORROWABLE_KEYWORDS as $keyword) {
+            if ($value !== '' && str_contains($value, $keyword)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public function isBorrowable(): bool
+    {
+        return self::isBorrowableAccess($this->access_type);
+    }
+
+    /** Hanya eksemplar yang boleh dipinjam dan direservasi (aturan sama dengan isBorrowableAccess). */
+    public function scopeBorrowable($query)
+    {
+        return $query->where(function ($q) {
+            $q->whereNull('access_type');
+            $q->orWhere(function ($inner) {
+                foreach (self::ACCESS_NOT_BORROWABLE_KEYWORDS as $keyword) {
+                    $inner->whereRaw('LOWER(access_type) NOT LIKE ?', ['%' . $keyword . '%']);
+                }
+            });
+        });
+    }
+
+    /**
      * Apakah status sirkulasi eksemplar ini memang dipegang pinjaman atau reservasi yang aktif.
      */
     public static function heldByCirculation(self $collection): bool

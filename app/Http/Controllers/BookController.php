@@ -160,6 +160,11 @@ class BookController extends Controller
         if ($perPage < 6 || $perPage > 60) {
             $perPage = 15;
         }
+        // Hitungan akses pinjam per katalog dalam satu query (dipakai label "Baca di tempat" di kartu OPAC)
+        $query->withCount([
+            'collections as borrowable_copies_count' => fn ($q) => $q->where('is_quarantine', false)->borrowable(),
+            'collections as active_copies_count'     => fn ($q) => $q->where('is_quarantine', false),
+        ]);
         $catalogs = $query->paginate($perPage);
 
         return response()->json([

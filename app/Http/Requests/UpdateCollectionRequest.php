@@ -38,7 +38,8 @@ class UpdateCollectionRequest extends FormRequest
             'price'                 => ['nullable', 'numeric', 'min:0'],
             'library_location_code' => ['nullable', 'string', 'max:100'],
             'room_location_code'    => ['nullable', 'string', 'max:100'],
-            'access_type'           => ['nullable', 'string', 'max:100'],
+            // Form hanya mengirim dua pilihan baku; nilai lama hasil impor (mis. "Hanya Baca di Tempat") tetap terbaca
+            'access_type'           => ['nullable', 'string', Rule::in(\App\Models\Collection::ACCESS_OPTIONS)],
             'category'              => ['nullable', 'string', 'max:100'],
             'availability_status'   => ['nullable', 'string', Rule::in(['AVAILABLE', 'BORROWED', 'RESERVED', 'MAINTENANCE', 'LOST', 'QUARANTINED', 'MISSING'])],
             'is_quarantine'         => ['nullable', 'boolean'],
@@ -55,6 +56,7 @@ class UpdateCollectionRequest extends FormRequest
     {
         return [
             'item_number.required' => 'No. Induk eksemplar wajib diisi.',
+            'access_type.in'       => 'Pilih akses pinjam eksemplar: Dapat Dipinjam atau Tidak Dapat Dipinjam.',
             'item_number.unique'   => 'No. Induk ini sudah dipakai eksemplar lain.',
             'item_number.max'      => 'No. Induk maksimal 100 karakter.',
         ];

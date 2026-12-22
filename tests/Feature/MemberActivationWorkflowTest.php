@@ -110,7 +110,7 @@ class MemberActivationWorkflowTest extends TestCase
         $this->assertNotNull($member->activation_expires_at);
 
         // Verifikasi pengiriman email aktivasi
-        Mail::assertSent(MemberActivationMail::class, function ($mail) use ($email) {
+        Mail::assertQueued(MemberActivationMail::class, function ($mail) use ($email) {
             return $mail->hasTo($email);
         });
     }
@@ -237,7 +237,7 @@ class MemberActivationWorkflowTest extends TestCase
             'activation_sent' => true,
         ]);
 
-        Mail::assertSent(MemberActivationMail::class);
+        Mail::assertQueued(MemberActivationMail::class);
     }
 
     public function test_admin_change_member_email_requires_identity_confirmation(): void
@@ -277,7 +277,7 @@ class MemberActivationWorkflowTest extends TestCase
         $this->assertEquals('MENUNGGU_AKTIVASI', $member->activation_status);
         $this->assertNotNull($member->activation_token_hash);
 
-        Mail::assertSent(MemberActivationMail::class, function ($mail) use ($newEmail) {
+        Mail::assertQueued(MemberActivationMail::class, function ($mail) use ($newEmail) {
             return $mail->hasTo($newEmail);
         });
     }

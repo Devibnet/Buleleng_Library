@@ -7,6 +7,29 @@
 <a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
 </p>
 
+## ATLAS: wajib menjalankan queue worker
+
+Beberapa aksi petugas dikerjakan di latar belakang oleh queue worker, supaya petugas tidak menunggu:
+
+- Simpan katalog baru (Entri Katalog)
+- Terima / tolak pendaftar (Entri Anggota, verifikasi tatap muka)
+- Semua email: aktivasi akun, buku siap diambil, tanggal jatuh tempo
+
+Tanpa worker, aksi di atas tetap diterima tetapi **tertahan di antrean** (tabel `jobs`) dan baru dikerjakan begitu worker menyala. Notifikasi "Masih menunggu antrean" muncul di layar petugas setelah 20 detik.
+
+**Saat development**, jalankan salah satu:
+
+```bash
+composer dev                 # server + worker + log + vite sekaligus
+php artisan queue:work       # worker saja, di terminal terpisah dari php artisan serve
+```
+
+Setelah mengubah kode job atau email, hentikan lalu jalankan ulang `queue:work`, karena worker memuat kode sekali saat mulai.
+
+**Di server produksi**, worker harus hidup terus dan dinyalakan ulang otomatis bila mati: pakai Supervisor (Linux) atau NSSM / Task Scheduler (Windows) untuk perintah `php artisan queue:work --tries=3 --max-time=3600`. Setelah deploy, jalankan `php artisan queue:restart`.
+
+Proses yang gagal setelah 3 kali percobaan tercatat di tabel `failed_jobs`: lihat dengan `php artisan queue:failed`, ulangi dengan `php artisan queue:retry all`.
+
 ## About Laravel
 
 Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:

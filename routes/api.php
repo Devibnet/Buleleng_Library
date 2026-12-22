@@ -15,6 +15,7 @@ use App\Http\Controllers\Api\V1\Admin\BookManagementController;
 use App\Http\Controllers\Api\V1\Admin\BorrowingController;
 use App\Http\Controllers\Api\V1\Admin\DashboardController;
 use App\Http\Controllers\Api\V1\Admin\LoanListController;
+use App\Http\Controllers\Api\V1\Admin\NotificationController;
 use App\Http\Controllers\Api\V1\Admin\LockerDeskController;
 use App\Http\Controllers\Api\V1\Admin\MemberManagementController;
 use App\Http\Controllers\Api\V1\Admin\ProblemCartController;
@@ -26,6 +27,7 @@ use App\Http\Controllers\Api\V1\ProfileController;
 use App\Http\Controllers\Api\V1\SiteSettingController;
 use App\Http\Controllers\Api\V1\Admin\ReportExportController;
 use App\Services\ReportExportService;
+use App\Http\Controllers\Auth\EmailVerificationController;
 use App\Http\Controllers\Auth\MemberRegisterController;
 use App\Http\Controllers\BookController;
 use App\Http\Controllers\ReservationController;
@@ -53,6 +55,9 @@ Route::post('/auth/register', [MemberRegisterController::class, 'registerApi']);
 Route::post('/auth/member/register', [MemberRegisterController::class, 'registerApi']);
 Route::post('/member/register', [MemberRegisterController::class, 'registerApi']);
 Route::post('/auth/member/check-nik', [MemberRegisterController::class, 'checkNik'])->middleware('throttle:15,1');
+// Verifikasi email sebelum wizard data diri. Dibatasi per IP; per email ada jeda 60 detik dan maksimal 5 kode/jam.
+Route::post('/auth/member/email-verification/send', [EmailVerificationController::class, 'send'])->middleware('throttle:6,1');
+Route::post('/auth/member/email-verification/verify', [EmailVerificationController::class, 'verify'])->middleware('throttle:10,1');
 Route::post('/auth/member/force-change-password', [AuthController::class, 'forceChangePassword'])->middleware('auth:sanctum');
 Route::post('/auth/member/verify-activation-token', [AuthController::class, 'verifyActivationToken']);
 Route::post('/auth/member/complete-activation', [AuthController::class, 'completeActivation']);
@@ -133,6 +138,8 @@ Route::prefix('v1')->group(function () {
     Route::post('/auth/member/register', [MemberRegisterController::class, 'registerApi']);
     // Cek NIK ganda secara langsung dari form pendaftaran (dibatasi 15 permintaan/menit per IP)
     Route::post('/auth/member/check-nik', [MemberRegisterController::class, 'checkNik'])->middleware('throttle:15,1');
+    Route::post('/auth/member/email-verification/send', [EmailVerificationController::class, 'send'])->middleware('throttle:6,1');
+    Route::post('/auth/member/email-verification/verify', [EmailVerificationController::class, 'verify'])->middleware('throttle:10,1');
     Route::post('/auth/member/force-change-password', [AuthController::class, 'forceChangePassword'])->middleware('auth:sanctum');
     Route::post('/auth/member/verify-activation-token', [AuthController::class, 'verifyActivationToken']);
     Route::post('/auth/member/complete-activation', [AuthController::class, 'completeActivation']);
@@ -176,6 +183,9 @@ Route::prefix('v1')->group(function () {
         // Operator HANYA memiliki akses ke grup ini (sirkulasi + profil pribadi).
         // =========================================================================
         Route::middleware(['auth:sanctum', 'admin.role:operator,admin,super_admin'])->group(function () {
+            // Status proses latar belakang (queue worker) milik petugas yang login
+            Route::get('/background-tasks/{id}', [\App\Http\Controllers\Api\V1\Admin\BackgroundTaskController::class, 'show'])->whereUuid('id');
+
             // Modul Reservasi (Verifikasi Rak & Pengambilan di Loket)
             Route::get('/circulation/reservation-desk', [ReservationDeskController::class, 'index']);
             Route::get('/circulation/reservation-desk/lookup', [ReservationDeskController::class, 'lookup']);
@@ -201,6 +211,9 @@ Route::prefix('v1')->group(function () {
             Route::post('/circulation/active-loans/sync', [LoanListController::class, 'sync']);
             Route::post('/circulation/renewal-requests/{id}/approve', [LoanListController::class, 'approveRenewal'])->whereNumber('id');
             Route::post('/circulation/renewal-requests/{id}/reject', [LoanListController::class, 'rejectRenewal'])->whereNumber('id');
+
+            // Ringkasan tugas tertunda untuk lonceng notifikasi & badge sidebar (disaring per peran)
+            Route::get('/notifications/summary', [NotificationController::class, 'summary']);
 
             // Admin Profile Management (v1)
             Route::prefix('profile')->group(function () {
@@ -416,6 +429,8 @@ Route::prefix('v1')->group(function () {
         Route::middleware(['auth:sanctum', 'admin.role:super_admin,admin'])->prefix('site-settings')->group(function () {
             Route::get('/', [SiteSettingController::class, 'adminShow']);
             Route::put('/', [SiteSettingController::class, 'adminUpdate']);
+            Route::post('/logo', [SiteSettingController::class, 'uploadLogo']);
+            Route::delete('/logo', [SiteSettingController::class, 'deleteLogo']);
         });
     });
 });

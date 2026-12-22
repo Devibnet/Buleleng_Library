@@ -46,11 +46,41 @@ class CatalogResource extends JsonResource
             'damaged_copies'              => $this->relationLoaded('collections')
                                                 ? $this->collections->filter(fn($c) => in_array($c->physical_condition, ['Rusak', 'Rusak Ringan', 'Rusak Berat']))->count()
                                                 : $this->collections()->whereIn('physical_condition', ['Rusak', 'Rusak Ringan', 'Rusak Berat'])->count(),
+            // Akses pinjam (kolom AKSES per eksemplar). 'borrowable' = ada eksemplar yang boleh dipinjam,
+            // 'not_borrowable' = semua eksemplar hanya baca di tempat, 'none' = belum ada eksemplar.
+            'borrowable_copies'           => $borrowable = $this->borrowableCopies(),
+            'loan_access'                 => $borrowable > 0 ? 'borrowable' : ($this->activeCopies() > 0 ? 'not_borrowable' : 'none'),
             'is_quarantine'               => (bool) $this->is_quarantine,
             'quarantine_reason'           => $this->quarantine_reason,
             'collections'                 => CollectionResource::collection($this->whenLoaded('collections')),
             'created_at'                  => $this->created_at?->toDateTimeString(),
             'updated_at'                  => $this->updated_at?->toDateTimeString(),
         ];
+    }
+
+    /** Eksemplar di luar karantina yang aksesnya boleh dipinjam. Memakai hitungan withCount bila sudah dimuat. */
+    private function borrowableCopies(): int
+    {
+        if (isset($this->borrowable_copies_count)) {
+            return (int) $this->borrowable_copies_count;
+        }
+        if ($this->relationLoaded('collections')) {
+            return $this->collections->filter(fn ($c) => ! $c->is_quarantine && $c->isBorrowable())->count();
+        }
+
+        return $this->collections()->where('is_quarantine', false)->borrowable()->count();
+    }
+
+    /** Eksemplar di luar karantina, apa pun aksesnya. */
+    private function activeCopies(): int
+    {
+        if (isset($this->active_copies_count)) {
+            return (int) $this->active_copies_count;
+        }
+        if ($this->relationLoaded('collections')) {
+            return $this->collections->where('is_quarantine', false)->count();
+        }
+
+        return $this->collections()->where('is_quarantine', false)->count();
     }
 }

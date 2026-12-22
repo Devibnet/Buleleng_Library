@@ -648,7 +648,10 @@ class BooksStockOpnameImport
                 'price'                 => $this->number($this->raw($data, 'price') ?? $this->text($data, 'price')) ?? 0,
                 'library_location_code' => $this->text($data, 'library_location_code') ?? 'Pusat',
                 'room_location_code'    => $roomLocation,
-                'access_type'           => $this->text($data, 'access_type') ?? 'Dapat dipinjam',
+                // Ejaan apa pun di kolom AKSES disimpan sebagai salah satu dari dua pilihan baku form
+                'access_type'           => Collection::isBorrowableAccess($this->text($data, 'access_type'))
+                    ? Collection::ACCESS_BORROWABLE
+                    : Collection::ACCESS_NOT_BORROWABLE,
                 'category'              => $this->text($data, 'category') ?? 'Koleksi Umum',
                 'availability_status'   => $isQuarantine ? 'QUARANTINED' : 'AVAILABLE',
                 'physical_condition'    => $condition,

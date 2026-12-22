@@ -115,7 +115,7 @@ class CirculationEmailNotificationTest extends TestCase
         $this->assertEquals(Loan::STATUS_READY_FOR_PICKUP, $updatedLoan->status);
         $this->assertNotNull($updatedLoan->pickup_deadline);
 
-        Mail::assertSent(ReservationReadyForPickupMail::class, function ($mail) use ($member, $loan) {
+        Mail::assertQueued(ReservationReadyForPickupMail::class, function ($mail) use ($member, $loan) {
             return $mail->hasTo($member->email) &&
                    $mail->loan->id === $loan->id &&
                    $mail->loan->reservation_code === $loan->reservation_code;
@@ -138,7 +138,7 @@ class CirculationEmailNotificationTest extends TestCase
         $this->assertEquals(Loan::STATUS_BORROWED, $loan->status);
         $this->assertEquals(now()->addDays(7)->toDateString(), $loan->due_date->toDateString());
 
-        Mail::assertSent(LoanDueDateNotificationMail::class, function ($mail) use ($member, $loan) {
+        Mail::assertQueued(LoanDueDateNotificationMail::class, function ($mail) use ($member, $loan) {
             return $mail->hasTo($member->email) &&
                    $mail->loan->id === $loan->id &&
                    $mail->notificationType === LoanDueDateNotificationMail::TYPE_NEW_LOAN;
@@ -166,7 +166,7 @@ class CirculationEmailNotificationTest extends TestCase
         $this->assertEquals(Loan::STATUS_BORROWED, $borrowedLoan->status);
         $this->assertEquals(now()->addDays(14)->toDateString(), $borrowedLoan->due_date->toDateString());
 
-        Mail::assertSent(LoanDueDateNotificationMail::class, function ($mail) use ($member, $borrowedLoan) {
+        Mail::assertQueued(LoanDueDateNotificationMail::class, function ($mail) use ($member, $borrowedLoan) {
             return $mail->hasTo($member->email) &&
                    $mail->loan->id === $borrowedLoan->id &&
                    $mail->notificationType === LoanDueDateNotificationMail::TYPE_NEW_LOAN;
@@ -198,7 +198,7 @@ class CirculationEmailNotificationTest extends TestCase
         $this->assertEquals(1, $renewedLoan->extension_count);
         $this->assertEquals(Carbon::parse($originalDueDate)->addDays(7)->toDateString(), $renewedLoan->due_date->toDateString());
 
-        Mail::assertSent(LoanDueDateNotificationMail::class, function ($mail) use ($member, $renewedLoan) {
+        Mail::assertQueued(LoanDueDateNotificationMail::class, function ($mail) use ($member, $renewedLoan) {
             return $mail->hasTo($member->email) &&
                    $mail->loan->id === $renewedLoan->id &&
                    $mail->notificationType === LoanDueDateNotificationMail::TYPE_RENEWAL;
@@ -243,13 +243,13 @@ class CirculationEmailNotificationTest extends TestCase
             ->assertExitCode(0);
 
         // Verifikasi email terkirim
-        Mail::assertSent(LoanDueDateNotificationMail::class, function ($mail) use ($memberSoon, $loanSoon) {
+        Mail::assertQueued(LoanDueDateNotificationMail::class, function ($mail) use ($memberSoon, $loanSoon) {
             return $mail->hasTo($memberSoon->email) &&
                    $mail->loan->id === $loanSoon->id &&
                    $mail->notificationType === LoanDueDateNotificationMail::TYPE_REMINDER_SOON;
         });
 
-        Mail::assertSent(LoanDueDateNotificationMail::class, function ($mail) use ($memberOverdue, $loanOverdue) {
+        Mail::assertQueued(LoanDueDateNotificationMail::class, function ($mail) use ($memberOverdue, $loanOverdue) {
             return $mail->hasTo($memberOverdue->email) &&
                    $mail->loan->id === $loanOverdue->id &&
                    $mail->notificationType === LoanDueDateNotificationMail::TYPE_OVERDUE;

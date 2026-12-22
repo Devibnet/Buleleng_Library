@@ -4,14 +4,22 @@ namespace App\Mail;
 
 use App\Models\Loan;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
+use Illuminate\Contracts\Queue\ShouldQueueAfterCommit;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
 
-class LoanDueDateNotificationMail extends Mailable
+/** Dikirim queue worker setelah data tersimpan, agar petugas tidak menunggu SMTP. */
+class LoanDueDateNotificationMail extends Mailable implements ShouldQueueAfterCommit, ShouldBeEncrypted
 {
     use Queueable, SerializesModels;
+
+    /** Gangguan SMTP sementara dicoba ulang: setelah 30 detik, lalu 2 menit. */
+    public int $tries = 3;
+
+    public array $backoff = [30, 120];
 
     public const TYPE_NEW_LOAN     = 'NEW_LOAN';
     public const TYPE_RENEWAL      = 'RENEWAL';

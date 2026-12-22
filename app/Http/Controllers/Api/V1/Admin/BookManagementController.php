@@ -7,10 +7,12 @@ use App\Http\Requests\StoreBookRequest;
 use App\Http\Requests\UpdateCatalogRequest;
 use App\Http\Requests\UpdateCollectionRequest;
 use App\Imports\BooksStockOpnameImport;
+use App\Jobs\CreateCatalogJob;
 use App\Models\Admin;
 use App\Models\Catalog;
 use App\Models\Collection;
 use App\Services\AdminActivityLogger;
+use App\Services\BackgroundTaskDispatcher;
 use Exception;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -173,12 +175,13 @@ class BookManagementController extends Controller
      *         )
      *     ),
      *     @OA\Response(
-     *         response=201,
-     *         description="Buku/eksemplar berhasil disimpan",
+     *         response=202,
+     *         description="Data valid dan masuk antrean; disimpan oleh queue worker. Pantau lewat GET /api/v1/admin/background-tasks/{id}",
      *         @OA\JsonContent(
      *             @OA\Property(property="success", type="boolean", example=true),
-     *             @OA\Property(property="message", type="string", example="Data buku dan eksemplar berhasil disimpan."),
-     *             @OA\Property(property="data", type="object")
+     *             @OA\Property(property="queued", type="boolean", example=true),
+     *             @OA\Property(property="message", type="string", example="Data katalog diterima dan sedang disimpan."),
+     *             @OA\Property(property="data", type="object", description="Status task: id, status, label")
      *         )
      *     ),
      *     @OA\Response(
@@ -187,128 +190,21 @@ class BookManagementController extends Controller
      *     )
      * )
      */
-    public function store(StoreBookRequest $request): JsonResponse
+    public function store(StoreBookRequest $request, BackgroundTaskDispatcher $tasks): JsonResponse
     {
+        // Validasi (termasuk cek No. Induk ganda) tetap langsung; penyimpanan dikerjakan queue worker
         $validated = $request->validated();
+        $itemNumbers = $request->itemNumbers();
+        $copies = count($itemNumbers);
+        $title = $validated['title'] ?? 'Eksemplar tambahan';
 
-        DB::beginTransaction();
-        try {
-            if (! empty($validated['catalog_id'])) {
-                // Opsi A: Tambahkan stok eksemplar baru ke catalog_id eksisting
-                $catalog = Catalog::findOrFail($validated['catalog_id']);
-            } else {
-                // Opsi B: Buat data master catalog baru
-                $catalog = Catalog::create([
-                    'material_type'               => $validated['material_type'] ?? 'Monograf',
-                    'media_type'                  => $validated['media_type'] ?? 'Tercetak',
-                    'title'                       => $validated['title'],
-                    'subtitle'                    => $validated['subtitle'] ?? null,
-                    'statement_of_responsibility' => $validated['statement_of_responsibility'] ?? null,
-                    'author_main'                 => $validated['author_main'] ?? null,
-                    'author_corporate'            => $validated['author_corporate'] ?? null,
-                    'author_additional_person'    => $validated['author_additional_person'] ?? null,
-                    'author_additional_corporate' => $validated['author_additional_corporate'] ?? null,
-                    'edition'                     => $validated['edition'] ?? null,
-                    'publish_city'                => $validated['publish_city'] ?? null,
-                    'publisher'                   => $validated['publisher'] ?? null,
-                    'publish_year'                => $validated['publish_year'] ?? null,
-                    'pages'                       => $validated['pages'] ?? null,
-                    'dimension'                   => $validated['dimension'] ?? null,
-                    'isbn'                        => $validated['isbn'] ?? null,
-                    'issn'                        => $validated['issn'] ?? null,
-                    'ismn'                        => $validated['ismn'] ?? null,
-                    'ddc_number'                  => $validated['ddc_number'] ?? null,
-                    'catalog_call_number'         => $validated['catalog_call_number'] ?? null,
-                    'subject_topic'               => $validated['subject_topic'] ?? null,
-                    'language'                    => $validated['language'] ?? 'Indonesia',
-                    'abstract'                    => $validated['abstract'] ?? null,
-                    'serial_edition'              => $validated['serial_edition'] ?? null,
-                    'serial_publish_date'         => $validated['serial_publish_date'] ?? null,
-                    'serial_accompanying_material'=> $validated['serial_accompanying_material'] ?? null,
-                    'serial_notes'                => $validated['serial_notes'] ?? null,
-                    'is_quarantine'               => $validated['is_quarantine'] ?? false,
-                ]);
-            }
-
-            // Satu eksemplar fisik per No. Induk (rentang sudah dipecah & dicek unik oleh StoreBookRequest)
-            $itemNumbers = $request->itemNumbers();
-            $baseBarcode = $validated['barcode_no']
-                ?? 'BC-' . date('Ymd') . '-' . str_pad((string) $catalog->id, 4, '0', STR_PAD_LEFT);
-            $createdCollections = [];
-
-            foreach ($itemNumbers as $i => $itemNumber) {
-                // ID Buku isian petugas dipakai apa adanya untuk eksemplar pertama
-                $barcode = ($i === 0 && ! empty($validated['barcode_no'])) ? $baseBarcode : null;
-                $counter = $i;
-                while ($barcode === null || Collection::where('barcode_no', $barcode)->exists()) {
-                    $barcode = $counter === 0 ? $baseBarcode : $baseBarcode . '-' . $counter;
-                    $counter++;
-                }
-
-                $createdCollections[] = Collection::create([
-                    'catalog_id'            => $catalog->id,
-                    'item_number'           => $itemNumber,
-                    'barcode_no'            => $barcode,
-                    'rfid_no'               => $i === 0 ? ($validated['rfid_no'] ?? null) : null,
-                    'exemplar_call_number'  => $validated['exemplar_call_number'] ?? $catalog->catalog_call_number,
-                    'procurement_date'      => $validated['procurement_date'] ?? now(),
-                    'source_type'           => $validated['source_type'] ?? 'Pembelian',
-                    'source_name'           => $validated['source_name'] ?? null,
-                    'currency'              => $validated['currency'] ?? 'IDR',
-                    'price'                 => $validated['price'] ?? 0,
-                    'library_location_code' => $validated['library_location_code'] ?? 'PUSDA',
-                    'room_location_code'    => $validated['room_location_code'] ?? 'Lantai 1',
-                    'access_type'           => $validated['access_type'] ?? 'Dapat Dipinjam',
-                    'category'              => $validated['category'] ?? 'Koleksi Umum',
-                    'availability_status'   => $validated['availability_status'] ?? 'AVAILABLE',
-                    'is_quarantine'         => $validated['collection_is_quarantine'] ?? false,
-                ]);
-            }
-            $collection = $createdCollections[0];
-            $copyCount = count($createdCollections);
-
-            // Sync total & available copies di katalog
-            $this->syncCatalogCopyCounts($catalog->id);
-
-            DB::commit();
-
-            $admin = $request->user();
-            if ($admin instanceof Admin) {
-                app(AdminActivityLogger::class)->log(
-                    $request,
-                    $admin,
-                    'book_created',
-                    null,
-                    [
-                        'title'      => ['from' => null, 'to' => $catalog->title],
-                        'barcode_no' => ['from' => null, 'to' => $collection->barcode_no],
-                        'item_number' => ['from' => null, 'to' => $copyCount > 1
-                            ? $itemNumbers[0] . ' s.d. ' . end($itemNumbers)
-                            : $itemNumbers[0]],
-                    ],
-                    "Pendaftaran judul buku baru: {$catalog->title} ({$copyCount} eksemplar, Barcode: {$collection->barcode_no}).",
-                    ['id' => $catalog->id, 'name' => $catalog->title, 'username' => $collection->barcode_no, 'role' => 'Katalog Buku'],
-                    'Master Buku & Koleksi'
-                );
-            }
-
-            return response()->json([
-                'success' => true,
-                'message' => "Data buku dan {$copyCount} eksemplar berhasil disimpan.",
-                'data'    => [
-                    'catalog'     => $catalog->fresh('collections'),
-                    'collection'  => $collection,
-                    'collections' => $createdCollections,
-                    'copies'      => $copyCount,
-                ],
-            ], 201);
-        } catch (Exception $e) {
-            DB::rollBack();
-            return response()->json([
-                'success' => false,
-                'message' => 'Gagal menyimpan buku: ' . $e->getMessage(),
-            ], 500);
-        }
+        return $tasks->accept(
+            $request,
+            'catalog_create',
+            "Simpan katalog \"{$title}\" ({$copies} eksemplar)",
+            "Data katalog \"{$title}\" diterima dan sedang disimpan.",
+            fn (string $taskId, int $adminId, array $context) => new CreateCatalogJob($taskId, $adminId, $context, $validated, $itemNumbers),
+        );
     }
 
     /**

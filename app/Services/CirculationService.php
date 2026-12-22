@@ -106,6 +106,16 @@ class CirculationService
             // Validasi stok catalog
             $catalog = Catalog::where('id', $bookId)->lockForUpdate()->firstOrFail();
 
+            // Koleksi yang semua eksemplarnya berakses "Tidak Dapat Dipinjam" / "Hanya Baca di Tempat"
+            // tidak bisa direservasi sama sekali, berapa pun stok di rak
+            $borrowableCopies = Collection::where('catalog_id', $catalog->id)
+                ->where('is_quarantine', false)
+                ->borrowable()
+                ->count();
+            if ($borrowableCopies === 0) {
+                throw new Exception("Buku '{$catalog->title}' tidak dapat dipinjam maupun direservasi. Koleksi ini hanya dapat dibaca di tempat, di perpustakaan.");
+            }
+
             if ($catalog->available_copies <= 0) {
                 throw new Exception("Stok ketersediaan buku '{$catalog->title}' sedang kosong.");
             }
@@ -114,6 +124,7 @@ class CirculationService
             $collection = Collection::where('catalog_id', $catalog->id)
                 ->where('availability_status', 'AVAILABLE')
                 ->where('is_quarantine', false)
+                ->borrowable()
                 ->where(function ($q) {
                     $q->whereNull('physical_condition')
                       ->orWhereNotIn('physical_condition', ['Rusak', 'Rusak Ringan', 'Rusak Berat', 'Hilang']);
@@ -122,7 +133,8 @@ class CirculationService
                 ->first();
 
             if (! $collection) {
-                throw new Exception("Eksemplar fisik buku tidak tersedia untuk reservasi saat ini.");
+                // Bisa karena eksemplar yang boleh dipinjam sedang keluar, rusak, atau yang tersisa hanya baca di tempat
+                throw new Exception("Eksemplar '{$catalog->title}' yang dapat dipinjam sedang tidak tersedia untuk reservasi saat ini.");
             }
 
             // Set status ketersediaan koleksi menjadi PENDING_CHECK

@@ -47,9 +47,7 @@ class ReportExportController extends Controller
     {
         $count = $this->reports->build($type, $request->query(), 0);
 
-        if ($count['total'] === 0) {
-            return response()->json(['success' => false, 'message' => 'Tidak ada data untuk filter ini.'], 422);
-        }
+        // Filter tanpa data tetap boleh dicetak: PDF berisi judul, filter, dan keterangan "Data tidak tersedia"
         if ($count['total'] > ReportExportService::MAX_ROWS) {
             return response()->json([
                 'success' => false,
@@ -58,8 +56,18 @@ class ReportExportController extends Controller
             ], 422);
         }
 
-        $report = $this->reports->build($type, $request->query());
+        $report = $count['total'] === 0 ? $count : $this->reports->build($type, $request->query());
         $report['printed_at'] = now()->locale('id')->translatedFormat('d F Y, H:i');
+
+        $admin = $request->user();
+        $name = trim((string) ($admin->name ?? ''));
+        $username = trim((string) ($admin->username ?? ''));
+        $report['printed_by'] = match (true) {
+            $name !== '' && $username !== '' => "{$name} ({$username})",
+            $name !== '' => $name,
+            $username !== '' => $username,
+            default => 'Admin',
+        };
 
         $logger->log(
             $request,

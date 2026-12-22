@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Member;
 use App\Models\Setting;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -18,6 +19,15 @@ class SiteSettingService
         'site_how_to_borrow',
         'site_faqs',
         'site_guides',
+        'site_social_links',
+    ];
+
+    /** Platform media sosial yang bisa diisi admin, sesuai urutan tampil di Beranda. */
+    public const SOCIAL_PLATFORMS = [
+        'instagram' => ['hosts' => ['instagram.com'], 'base' => 'https://www.instagram.com/', 'at' => false],
+        'tiktok' => ['hosts' => ['tiktok.com'], 'base' => 'https://www.tiktok.com/', 'at' => true],
+        'facebook' => ['hosts' => ['facebook.com', 'fb.com', 'fb.me'], 'base' => 'https://www.facebook.com/', 'at' => false],
+        'youtube' => ['hosts' => ['youtube.com', 'youtu.be'], 'base' => 'https://www.youtube.com/', 'at' => true],
     ];
 
     public const KEY_META = [
@@ -28,6 +38,7 @@ class SiteSettingService
         'site_hero_subtitle' => ['group' => 'general', 'label' => 'Deskripsi Hero Beranda'],
         'site_footer_description' => ['group' => 'general', 'label' => 'Deskripsi Footer'],
         'site_copyright_text' => ['group' => 'general', 'label' => 'Teks Hak Cipta Footer'],
+        'site_logo_path' => ['group' => 'general', 'label' => 'Logo Website'],
 
         'site_address' => ['group' => 'general', 'label' => 'Alamat Lengkap Perpustakaan'],
         'site_address_short' => ['group' => 'general', 'label' => 'Alamat Singkat Perpustakaan'],
@@ -35,6 +46,9 @@ class SiteSettingService
         'site_email' => ['group' => 'general', 'label' => 'Email Resmi Instansi'],
         'site_whatsapp' => ['group' => 'general', 'label' => 'Nomor WhatsApp Pustakawan'],
         'site_map_query' => ['group' => 'general', 'label' => 'Kata Kunci Peta Google Maps'],
+        'site_map_latitude' => ['group' => 'general', 'label' => 'Latitude Lokasi Peta'],
+        'site_map_longitude' => ['group' => 'general', 'label' => 'Longitude Lokasi Peta'],
+        'site_social_links' => ['group' => 'general', 'label' => 'Tautan Media Sosial'],
         'site_service_hours' => ['group' => 'general', 'label' => 'Jadwal Jam Layanan Publik'],
 
         'site_announcement_enabled' => ['group' => 'general', 'label' => 'Status Banner Pengumuman'],
@@ -65,6 +79,7 @@ class SiteSettingService
                 'hero_subtitle' => 'Cari buku di koleksi Perpustakaan Daerah Kabupaten Buleleng, lihat stok yang ada di rak, lalu reservasi dari rumah dan ambil di loket sirkulasi.',
                 'footer_description' => 'Lewat ATLAS, warga Buleleng bisa mencari koleksi di katalog, mendaftar sebagai anggota, dan memantau reservasi serta pinjaman buku Perpustakaan Daerah.',
                 'copyright_text' => '© 2026 Dinas Komunikasi, Informatika, Persandian, dan Statistik Kabupaten Buleleng - Seluruh hak cipta dilindungi',
+                'logo_url' => null,
             ],
             'contact' => [
                 'address' => 'Jl. Wrekudara No.1, Singaraja, Kabupaten Buleleng, Bali',
@@ -73,11 +88,19 @@ class SiteSettingService
                 'email' => 'dap@bulelengkab.go.id',
                 'whatsapp' => '0857-5334-1689',
                 'map_query' => 'Dinas Arsip dan Perpustakaan Kabupaten Buleleng, Jl. Wrekudara No.1 Singaraja',
+                'map_latitude' => '',
+                'map_longitude' => '',
                 'service_hours' => [
                     ['day' => 'Senin-Kamis', 'hours' => '08.00-15.00 WITA', 'closed' => false],
                     ['day' => 'Jumat', 'hours' => '08.00-12.00 WITA', 'closed' => false],
                     ['day' => 'Sabtu, Minggu & Hari Libur', 'hours' => 'Tutup', 'closed' => true],
                 ],
+            ],
+            'social' => [
+                'instagram' => '',
+                'tiktok' => '',
+                'facebook' => '',
+                'youtube' => '',
             ],
             'announcement' => [
                 'enabled' => false,
@@ -205,6 +228,7 @@ class SiteSettingService
                 'hero_subtitle' => $this->readString('site_hero_subtitle', $defaults['institution']['hero_subtitle']),
                 'footer_description' => $this->readString('site_footer_description', $defaults['institution']['footer_description']),
                 'copyright_text' => $this->readString('site_copyright_text', $defaults['institution']['copyright_text']),
+                'logo_url' => $this->logoUrl(),
             ],
             'contact' => [
                 'address' => $this->readString('site_address', $defaults['contact']['address']),
@@ -213,8 +237,11 @@ class SiteSettingService
                 'email' => $this->readString('site_email', $defaults['contact']['email']),
                 'whatsapp' => $this->readString('site_whatsapp', $defaults['contact']['whatsapp']),
                 'map_query' => $this->readString('site_map_query', $defaults['contact']['map_query']),
+                'map_latitude' => trim((string) (get_setting('site_map_latitude', '') ?? '')),
+                'map_longitude' => trim((string) (get_setting('site_map_longitude', '') ?? '')),
                 'service_hours' => $this->readJsonArray('site_service_hours', $defaults['contact']['service_hours']),
             ],
+            'social' => $this->readSocialLinks(),
             'announcement' => [
                 'enabled' => filter_var(get_setting('site_announcement_enabled', false), FILTER_VALIDATE_BOOLEAN),
                 'tone' => in_array(get_setting('site_announcement_tone', 'info'), ['info', 'warning'], true)
@@ -267,11 +294,25 @@ class SiteSettingService
             $updates['site_email'] = $email;
             $updates['site_whatsapp'] = $this->requireText($contact['whatsapp'] ?? $current['contact']['whatsapp'], 'contact.whatsapp', 6, 40);
             $updates['site_map_query'] = $this->requireText($contact['map_query'] ?? $current['contact']['map_query'], 'contact.map_query', 3, 300);
+            [$lat, $lng] = $this->normalizeCoordinates(
+                $contact['map_latitude'] ?? $current['contact']['map_latitude'],
+                $contact['map_longitude'] ?? $current['contact']['map_longitude'],
+            );
+            $updates['site_map_latitude'] = $lat;
+            $updates['site_map_longitude'] = $lng;
 
             if (array_key_exists('service_hours', $contact)) {
                 $hours = $this->normalizeServiceHours($contact['service_hours']);
                 $updates['site_service_hours'] = json_encode($hours, JSON_UNESCAPED_UNICODE);
             }
+        }
+
+        if (isset($payload['social']) && is_array($payload['social'])) {
+            $links = [];
+            foreach (array_keys(self::SOCIAL_PLATFORMS) as $platform) {
+                $links[$platform] = $this->normalizeSocialLink($platform, $payload['social'][$platform] ?? '');
+            }
+            $updates['site_social_links'] = json_encode($links, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         }
 
         if (isset($payload['announcement']) && is_array($payload['announcement'])) {
@@ -327,6 +368,97 @@ class SiteSettingService
         Cache::forget('system_settings');
 
         return $this->getSettings();
+    }
+
+    /** Simpan path logo baru (disk public) dan kembalikan path lama agar pemanggil bisa menghapus filenya. */
+    public function setLogoPath(?string $path): ?string
+    {
+        $old = get_setting('site_logo_path');
+        $meta = self::KEY_META['site_logo_path'];
+        Setting::updateOrCreate(
+            ['key' => 'site_logo_path'],
+            ['value' => $path ?? '', 'group' => $meta['group'], 'label' => $meta['label']]
+        );
+        Cache::forget('system_settings');
+
+        return is_string($old) && trim($old) !== '' ? $old : null;
+    }
+
+    protected function logoUrl(): ?string
+    {
+        $path = trim((string) (get_setting('site_logo_path', '') ?? ''));
+
+        return $path !== '' ? Storage::disk('public')->url($path) : null;
+    }
+
+    protected function readSocialLinks(): array
+    {
+        $decoded = json_decode((string) (get_setting('site_social_links', '') ?? ''), true);
+        $links = [];
+        foreach (array_keys(self::SOCIAL_PLATFORMS) as $platform) {
+            $value = is_array($decoded) ? ($decoded[$platform] ?? '') : '';
+            $links[$platform] = is_string($value) ? $value : '';
+        }
+
+        return $links;
+    }
+
+    /**
+     * Terima tautan lengkap (https://instagram.com/dapd) atau nama akun saja (@dapd).
+     * Kosong berarti platform itu tidak ditampilkan di Beranda.
+     */
+    protected function normalizeSocialLink(string $platform, mixed $raw): string
+    {
+        $value = trim((string) $raw);
+        if ($value === '') {
+            return '';
+        }
+        $config = self::SOCIAL_PLATFORMS[$platform];
+        $label = ucfirst($platform === 'tiktok' ? 'TikTok' : ($platform === 'youtube' ? 'YouTube' : $platform));
+        $field = "social.{$platform}";
+
+        // Nama akun saja: susun tautan profilnya
+        if (preg_match('/^@?[A-Za-z0-9._-]{1,100}$/', $value) && ! str_contains(ltrim($value, '@'), '.com')) {
+            $handle = ltrim($value, '@');
+
+            return $config['base'] . ($config['at'] ? '@' : '') . $handle;
+        }
+
+        if (! preg_match('#^https?://#i', $value)) {
+            $value = 'https://' . $value;
+        }
+        $host = strtolower((string) parse_url($value, PHP_URL_HOST));
+        $host = preg_replace('/^(www\.|m\.|web\.)/', '', $host);
+        if (! filter_var($value, FILTER_VALIDATE_URL) || ! in_array($host, $config['hosts'], true)) {
+            throw ValidationException::withMessages([
+                $field => ["Tautan {$label} tidak valid. Isi alamat profil {$label} atau nama akunnya saja."],
+            ]);
+        }
+
+        return mb_substr($value, 0, 300);
+    }
+
+    /** Latitude & longitude boleh kosong keduanya (peta memakai kata kunci), tetapi tidak boleh hanya salah satu. */
+    protected function normalizeCoordinates(mixed $latRaw, mixed $lngRaw): array
+    {
+        $lat = str_replace(',', '.', trim((string) $latRaw));
+        $lng = str_replace(',', '.', trim((string) $lngRaw));
+        if ($lat === '' && $lng === '') {
+            return ['', ''];
+        }
+        if ($lat === '' || $lng === '') {
+            throw ValidationException::withMessages([
+                ($lat === '' ? 'contact.map_latitude' : 'contact.map_longitude') => ['Latitude dan longitude harus diisi berpasangan.'],
+            ]);
+        }
+        if (! is_numeric($lat) || (float) $lat < -90 || (float) $lat > 90) {
+            throw ValidationException::withMessages(['contact.map_latitude' => ['Latitude harus angka antara -90 sampai 90, contoh: -8.1120.']]);
+        }
+        if (! is_numeric($lng) || (float) $lng < -180 || (float) $lng > 180) {
+            throw ValidationException::withMessages(['contact.map_longitude' => ['Longitude harus angka antara -180 sampai 180, contoh: 115.0880.']]);
+        }
+
+        return [$lat, $lng];
     }
 
     protected function readString(string $key, string $fallback): string

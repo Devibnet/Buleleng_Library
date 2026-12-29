@@ -65,6 +65,7 @@ class ProfileController extends Controller
             // Hanya untuk anggota itu sendiri (endpoint profil miliknya); petugas tidak pernah menerimanya
             'identity_number'          => $member->nik,
             'identity_document_type'   => $member->identity_document_type,
+            'has_completed_data'       => $member->hasCompletedRegistration(),
             'name'                     => $member->name,
             'status'                   => $status,
             'is_problematic'           => $isProblematic,

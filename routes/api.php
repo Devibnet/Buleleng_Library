@@ -45,7 +45,7 @@ Route::get('/books', [BookController::class, 'index']);
 Route::get('/books/popular', [BookController::class, 'popular']);
 Route::get('/books/facets', [BookController::class, 'facets']);
 Route::get('/books/{id}', [BookController::class, 'show']);
-Route::post('/books/{id}/reserve', [ReservationController::class, 'reserve']);
+Route::post('/books/{id}/reserve', [ReservationController::class, 'reserve'])->middleware('member.data');
 
 // Auth Endpoints (Bisa diakses di root /api/auth/login dan /api/auth/member/login)
 Route::post('/auth/login', [AuthController::class, 'loginMember']);
@@ -130,7 +130,7 @@ Route::prefix('v1')->group(function () {
 
     // 3. Protected Member Endpoints
     Route::middleware('auth:member')->group(function () {
-        Route::post('/books/{id}/reserve', [ReservationController::class, 'reserve']);
+        Route::post('/books/{id}/reserve', [ReservationController::class, 'reserve'])->middleware('member.data');
     });
 
     // 4. Auth Endpoints
@@ -152,7 +152,7 @@ Route::prefix('v1')->group(function () {
     });
 
     // 5. Member Protected Area - Layanan Mandiri: Reservasi Saya & Pinjaman Saya (Guard: token Sanctum)
-    Route::middleware('auth:sanctum')->prefix('member')->group(function () {
+    Route::middleware(['auth:sanctum', 'member.data'])->prefix('member')->group(function () {
         Route::get('/reservations', [MemberSelfServiceController::class, 'reservations']);
         Route::post('/reservations', [MemberSelfServiceController::class, 'reserve']);
         Route::post('/reservations/{id}/cancel', [MemberSelfServiceController::class, 'cancel'])->whereNumber('id');

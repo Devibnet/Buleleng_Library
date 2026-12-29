@@ -142,6 +142,33 @@ class CollectionLoanAccessTest extends TestCase
         $this->assertFalse($copy->fresh()->isBorrowable());
     }
 
+    public function test_opac_can_filter_borrowable_books(): void
+    {
+        $tag = 'Saring' . Str::random(8);
+        $make = function (array $access) use ($tag) {
+            $catalog = $this->catalogWith($access);
+            $catalog->update(['title' => $tag . ' ' . $catalog->id]);
+
+            return $catalog;
+        };
+        $reference = $make(['Tidak Dapat dipinjam', 'Hanya Baca di Tempat']);
+        $empty = $make([]);
+        $free = $make(['Dapat Dipinjam']);
+        $default = $make([null]);
+        // Eksemplar yang boleh dipinjam sedang keluar; yang tersisa di rak hanya baca di tempat
+        $mixed = $make(['Tidak Dapat dipinjam', 'Dapat Dipinjam']);
+        $mixed->collections()->where('access_type', 'Dapat Dipinjam')->update(['availability_status' => 'BORROWED']);
+        $quarantined = $make(['Dapat Dipinjam']);
+        $quarantined->collections()->update(['is_quarantine' => true]);
+
+        $ids = fn (string $query) => collect($this->getJson("/api/v1/books?search={$tag}{$query}")->assertOk()->json('data.data'))
+            ->pluck('id')->sort()->values()->all();
+
+        $this->assertSame([$reference->id, $empty->id, $free->id, $default->id, $mixed->id, $quarantined->id], $ids(''));
+        $this->assertSame([$free->id, $default->id, $mixed->id], $ids('&borrowable=1'));
+        $this->assertSame([$free->id, $default->id], $ids('&borrowable=1&availability=available'));
+    }
+
     public function test_opac_exposes_loan_access(): void
     {
         $reference = $this->catalogWith(['Tidak Dapat dipinjam']);

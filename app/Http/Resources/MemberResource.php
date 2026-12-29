@@ -35,6 +35,7 @@ class MemberResource extends JsonResource
             'nik'                   => $isSelf ? $this->nik : null,
             'nik_masked'            => $this->masked_identity_number,
             'has_identity_number'   => filled($this->nik_hash),
+            'has_completed_data'    => $this->hasCompletedRegistration(),
             'name'                  => $this->name,
             'gender'                => $this->gender ?: 'L',
             'email'                 => $this->email,

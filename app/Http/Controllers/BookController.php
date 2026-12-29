@@ -6,6 +6,7 @@ use App\Http\Resources\CatalogResource;
 use App\Models\Catalog;
 use App\Models\Collection;
 use App\Models\Loan;
+use App\Http\Middleware\EnsureMemberDataCompleted;
 use App\Models\Member;
 use App\Services\PopularCatalogService;
 use Illuminate\Http\JsonResponse;
@@ -38,6 +39,13 @@ class BookController extends Controller
                 description: "Halaman paginasi",
                 required: false,
                 schema: new OA\Schema(type: "integer", default: 1)
+            ),
+            new OA\Parameter(
+                name: "borrowable",
+                in: "query",
+                description: "1 = hanya buku yang memiliki eksemplar yang boleh dipinjam",
+                required: false,
+                schema: new OA\Schema(type: "integer", enum: [1])
             )
         ],
         responses: [
@@ -70,6 +78,10 @@ class BookController extends Controller
                     'success' => false,
                     'message' => 'Wajib Login terlebih dahulu untuk melihat Buku Favorit.',
                 ], 401);
+            }
+
+            if (! $member->hasCompletedRegistration()) {
+                return EnsureMemberDataCompleted::incompleteResponse();
             }
 
             $query->whereIn('id', $member->favoriteCatalogs()->select('catalogs.id'));
@@ -131,6 +143,17 @@ class BookController extends Controller
             $query->where('available_copies', '>', 0);
         } elseif ($availability === 'borrowed') {
             $query->where('total_copies', '>', 0)->where('available_copies', '<=', 0);
+        }
+
+        // Hanya buku yang boleh dipinjam (minimal satu eksemplar tidak "hanya baca di tempat"), aturan sama dengan
+        // label di kartu OPAC. Digabung dengan "Tersedia", eksemplar yang boleh dipinjam itulah yang harus ada di rak.
+        if ($request->boolean('borrowable')) {
+            $query->whereHas('collections', function ($q) use ($availability) {
+                $q->where('is_quarantine', false)->borrowable();
+                if ($availability === 'available') {
+                    $q->where('availability_status', 'AVAILABLE');
+                }
+            });
         }
 
         // Pengurutan

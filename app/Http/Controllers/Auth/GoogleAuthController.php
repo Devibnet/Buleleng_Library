@@ -154,10 +154,7 @@ class GoogleAuthController extends Controller
             ->orWhere('email', $googleUser->getEmail())
             ->first();
 
-        $isNewMember = false;
-
         if (! $member) {
-            $isNewMember = true;
             // Buat member baru di database dari akun Google
             $member = Member::create([
                 'member_no'   => Member::generateMemberNo(),
@@ -198,18 +195,15 @@ class GoogleAuthController extends Controller
         // Buat token autentikasi Sanctum untuk SPA
         $token = $member->createToken('google-auth-token')->plainTextToken;
 
-        // Cek kelengkapan data diri:
-        // Member baru belum melengkapi data diri.
-        // Member yang sudah ada dinyatakan lengkap jika telah mengisi nomor handphone dan (alamat KTP/domisili atau kategori pekerjaan).
-        $hasCompletedData = ! $isNewMember
-            && ! empty($member->phone_number)
-            && (! empty($member->ktp_address) || ! empty($member->residential_address) || ! empty($member->job_category));
+        // Belum mengisi Form Data Diri: arahkan ke form, dan Layanan Mandiri terkunci sampai form diisi
+        $hasCompletedData = $member->hasCompletedRegistration();
 
         $userData = json_encode([
             'id'                 => $member->id,
             'name'               => $member->name,
             'email'              => $member->email,
             'member_no'          => $member->member_no,
+            'google_id'          => $member->google_id,
             'avatar'             => $member->avatar ?? $member->photo_path,
             'phone_number'       => $member->phone_number,
             'job_category'       => $member->job_category,

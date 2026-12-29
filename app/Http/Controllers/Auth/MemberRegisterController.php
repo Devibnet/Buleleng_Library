@@ -352,6 +352,21 @@ class MemberRegisterController extends Controller
         }
 
         $existingMember = !empty($input['email']) ? Member::where('email', $input['email'])->first() : null;
+
+        // Akun yang sudah ada hanya boleh dilengkapi oleh pemiliknya (token login miliknya). Tanpa ini, siapa pun
+        // yang tahu email anggota bisa menimpa datanya dan menerima token login akun tersebut.
+        if ($existingMember) {
+            $owner = Auth::guard('sanctum')->user();
+            if (! $owner instanceof Member || ! $owner->is($existingMember)) {
+                $message = 'Email ini sudah terdaftar. Silakan login dengan akun tersebut terlebih dahulu.';
+
+                return response()->json([
+                    'success' => false,
+                    'message' => $message,
+                    'errors'  => ['email' => [$message]],
+                ], 422);
+            }
+        }
         $isExistingGoogleOrUpdating = $existingMember !== null;
 
         $emailRule = ['required', 'string', 'email', 'max:255', 'regex:/^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]{2,}(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/'];
@@ -384,7 +399,11 @@ class MemberRegisterController extends Controller
         }];
 
         // Akun yang sudah aktif (mis. anggota lama melengkapi data) tidak perlu verifikasi ulang.
-        $existingIsActive = $existingMember && str_starts_with(strtolower((string) $existingMember->status), 'aktif');
+        // Akun Google yang baru dibuat juga berstatus "Aktif" (bawaan kolom) padahal identitasnya belum pernah
+        // diperiksa, jadi status itu hanya dipercaya bila data dirinya sudah pernah diisi.
+        $existingIsActive = $existingMember
+            && $existingMember->hasCompletedRegistration()
+            && str_starts_with(strtolower((string) $existingMember->status), 'aktif');
         $mustVerify = ! $existingIsActive;
         // Verifikasi online hanya untuk pendaftar baru atau akun Google yang belum pernah melengkapi NIK.
         // Akun yang sudah punya NIK (mis. pernah ditolak petugas) harus diperiksa tatap muka lagi.

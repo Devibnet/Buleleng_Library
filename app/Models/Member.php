@@ -355,6 +355,20 @@ class Member extends Authenticatable
         return $this->belongsToMany(Catalog::class, 'member_favorites')->withTimestamps();
     }
 
+    public const REGISTRATION_INCOMPLETE_MESSAGE = 'Lengkapi Form Data Diri terlebih dahulu untuk menggunakan Layanan Mandiri.';
+
+    /**
+     * Apakah pemilik akun sudah mengisi Form Data Diri.
+     *
+     * Akun Google dibuat saat login, sebelum form diisi. Nomor identitas hanya bisa masuk lewat form itu atau
+     * lewat petugas (tidak bisa dari halaman profil), jadi itulah buktinya. Akun email dan akun buatan petugas
+     * baru tersimpan setelah datanya lengkap; data lama tanpa nomor identitas tetap dianggap lengkap.
+     */
+    public function hasCompletedRegistration(): bool
+    {
+        return blank($this->google_id) || filled($this->nik_hash) || $this->ktp_verified_at !== null;
+    }
+
     /**
      * Alasan hak pinjam / reservasi anggota diblokir, atau null jika anggota boleh bertransaksi.
      * Dipakai bersama oleh loket Peminjaman (admin) dan Reservasi Mandiri (anggota).

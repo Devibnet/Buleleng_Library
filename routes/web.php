@@ -30,8 +30,8 @@ Route::middleware('auth:member')->group(function () {
     })->name('member.dashboard');
 
     // Member Online Reservation Routes
-    Route::get('/member/reservation', [LoanReservationController::class, 'index'])->name('member.reservation');
-    Route::post('/member/reservation', [LoanReservationController::class, 'store'])->name('member.reservation.store');
+    Route::get('/member/reservation', [LoanReservationController::class, 'index'])->name('member.reservation')->middleware('member.data');
+    Route::post('/member/reservation', [LoanReservationController::class, 'store'])->name('member.reservation.store')->middleware('member.data');
 
     Route::post('/member/logout', function () {
         Auth::guard('member')->logout();
